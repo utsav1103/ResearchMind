@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 .venv/
+.venv-pip/
 node_modules/
 dist/
 __pycache__/
