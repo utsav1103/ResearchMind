@@ -1,0 +1,2 @@
+@import "tailwindcss";
+:root{font-family:system-ui,sans-serif;color:#172033;background:#f8fafc;color-scheme:light dark}body{margin:0}main{max-width:44rem;margin:8vh auto;padding:2rem}header{font-weight:700;color:#4338ca}button{font:inherit;padding:.65rem 1rem;border:1px solid #6366f1;border-radius:.5rem;cursor:pointer}button:focus-visible{outline:3px solid #818cf8;outline-offset:3px}@media(prefers-color-scheme:dark){:root{background:#111827;color:#f1f5f9}header{color:#a5b4fc}}

@@ -1,0 +1,2 @@
+# ADR 0001 — Approved architecture
+Accepted by user 2026-12-08. Modular monolith + workers; approved stack and 11 phases; uv/npm locks; opaque sessions/Argon2id; SSE; PDF.js; local-first Qwen3 4B candidate; MIT original code; Compose and WSL. Exact dependency versions require verification. Foundation uses plain CSS until Tailwind installation is possible; not a stack substitution. Python target 3.12, available test runtime 3.13.5.
