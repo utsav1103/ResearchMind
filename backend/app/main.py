@@ -5,11 +5,13 @@ from uuid import uuid4
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import load_settings
 from app.core.logging import configure_logging
+from app.db.connection import engine
 from app.discovery.routes import router as discovery_router
 from app.security.routes import router as identity_router
 
@@ -48,11 +50,17 @@ def live() -> dict[str, str]:
 
 @app.get("/health/ready")
 def ready() -> JSONResponse:
-    # Infrastructure is not provisioned in the foundation checkpoint.
-    return JSONResponse(
-        status_code=503,
-        content={"status": "not_ready", "reason": "infrastructure_not_configured"},
-    )
+    try:
+        with engine().connect() as connection:
+            migrated = connection.scalar(text("SELECT version_num FROM alembic_version")) is not None
+    except (KeyError, ValueError, ImportError, SQLAlchemyError):
+        migrated = False
+    if not migrated:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "reason": "database_unavailable_or_uninitialized"},
+        )
+    return JSONResponse(content={"status": "ready"})
 
 
 @app.get("/api/v1/status")

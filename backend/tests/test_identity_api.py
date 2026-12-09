@@ -51,6 +51,8 @@ def test_isolation_and_csrf(clients):
     login(a, 'a@example.test')
     login(b, 'b@example.test')
     assert a.post('/api/v1/workspaces', json={'name': 'Private'}, headers=ORIGIN).status_code == 403
+    malformed_csrf = [(b'origin', ORIGIN['Origin'].encode()), (b'x-csrf-token', b'\xff')]
+    assert a.post('/api/v1/workspaces', json={'name': 'Private'}, headers=malformed_csrf).status_code == 403
     response = a.post('/api/v1/workspaces', json={'name': 'Private'}, headers=csrf(a))
     assert response.status_code == 201
     path = '/api/v1/workspaces/' + response.json()['id']
@@ -213,6 +215,8 @@ def test_database_outage(clients):
     def unavailable():
         raise OperationalError('private SQL', {}, Exception('private connection'))
     app.dependency_overrides[database] = unavailable
+    assert a.get('/api/v1/users/me').status_code == 401
+    a.cookies.set('rm_session', 'test-token')
     response = a.get('/api/v1/users/me')
     assert response.status_code == 503
     assert 'private' not in response.text

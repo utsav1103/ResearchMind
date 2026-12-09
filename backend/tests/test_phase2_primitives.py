@@ -1,3 +1,5 @@
+import os
+import subprocess
 from io import BytesIO
 from uuid import uuid4
 
@@ -54,7 +56,14 @@ def test_storage(tmp_path):
 def test_symlink(tmp_path):
     storage = LocalStorage(tmp_path / 'private')
     w = uuid4()
-    (storage.root / str(w)).symlink_to(tmp_path, target_is_directory=True)
+    link = storage.root / str(w)
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    if os.name == 'nt':
+        # Directory junctions test real path resolution without symlink privileges.
+        subprocess.run(['cmd.exe', '/d', '/c', 'mklink', '/J', str(link), str(outside)], check=True)
+    else:
+        link.symlink_to(outside, target_is_directory=True)
     with pytest.raises(ValueError):
         storage.path(w, uuid4())
 

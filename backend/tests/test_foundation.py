@@ -1,7 +1,10 @@
 from uuid import UUID
 
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import StaticPool
 
+from app import main
 from app.main import app
 
 client = TestClient(app)
@@ -11,8 +14,23 @@ def test_liveness():
     assert client.get('/health/live').json() == {'status': 'alive'}
 
 
-def test_readiness_fails_closed():
+def test_readiness_fails_closed(monkeypatch):
+    monkeypatch.delenv('RESEARCHMIND_DATABASE_URL', raising=False)
     assert client.get('/health/ready').status_code == 503
+
+
+def test_readiness_checks_initialized_database(monkeypatch):
+    db = create_engine('sqlite://', poolclass=StaticPool,
+                       connect_args={'check_same_thread': False})
+    monkeypatch.setattr(main, 'engine', lambda: db)
+    try:
+        assert client.get('/health/ready').status_code == 503
+        with db.begin() as connection:
+            connection.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32))"))
+            connection.execute(text("INSERT INTO alembic_version VALUES ('example')"))
+        assert client.get('/health/ready').json() == {'status': 'ready'}
+    finally:
+        db.dispose()
 
 
 def test_status_is_honest():

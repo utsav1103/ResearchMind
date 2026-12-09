@@ -1,6 +1,6 @@
 # ResearchMind-AI
 
-Phase 3 is in progress. The FastAPI backend supports login, workspaces, and arXiv metadata search. The React frontend currently checks the API connection. See [project status](PROJECT_STATUS.md) for progress.
+Phase 3 is in progress. The React frontend supports account registration, sign-in, workspace creation and listing, and arXiv metadata search. See [project status](PROJECT_STATUS.md) for progress.
 
 ## Local setup on Windows
 
@@ -13,7 +13,9 @@ cd backend
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Set `RESEARCHMIND_DATABASE_URL` in `backend/.env`. For Neon, copy the direct URL and change the prefix to `postgresql+psycopg://`. Keep the database name and SSL options Neon provides. Set `RESEARCHMIND_ORIGIN` to the exact frontend URL. The example uses `http://localhost:5173`. Git ignores `.env`.
+Set `RESEARCHMIND_DATABASE_URL` in `backend/.env`. Paste your PostgreSQL provider's connection URL with its database name and SSL options. Both `postgresql://` and `postgresql+psycopg://` use the installed psycopg driver. Set `RESEARCHMIND_ORIGIN` to the exact frontend URL. The example uses `http://localhost:5173`. Git ignores `.env`.
+
+For Supabase, copy the direct URL from **Connect** if your machine can reach it over IPv6. For IPv4, copy the **Session pooler** URL on port 5432, including its project-specific username. Use `sslmode=require` and percent-encode special characters in the database password. [Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
 ### Backend with Python and pip
 
@@ -47,7 +49,7 @@ npm ci
 npm run dev
 ```
 
-Open [the frontend](http://localhost:5173) and check for `Backend 0.1.0 — 3 (incomplete)`. The [API status endpoint](http://127.0.0.1:8000/api/v1/status) should report phase `3`. Readiness currently returns HTTP 503 while the remaining infrastructure is pending.
+Open [the frontend](http://localhost:5173), register and sign in, create a workspace, and search arXiv. The [API status endpoint](http://127.0.0.1:8000/api/v1/status) reports phase `3`. The [readiness endpoint](http://127.0.0.1:8000/health/ready) returns HTTP 503 if the database is unavailable or uninitialized.
 
 After login, call `GET /api/v1/discovery/search?query=attention&limit=10` with the session cookie. The API returns arXiv metadata and a cursor when another page is available. PDF import, uploads, background ingestion, and AI generation are pending.
 

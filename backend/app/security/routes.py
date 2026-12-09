@@ -48,10 +48,17 @@ def origin(request: Request) -> None:
         raise HTTPException(403, 'Origin rejected')
 
 
-def identity(request: Request, db: DB) -> tuple[User, LoginSession]:
+def session_token(request: Request) -> str:
     token = request.cookies.get(COOKIE, '')
     if not token or len(token) > 128:
         raise HTTPException(401, 'Authentication required')
+    return token
+
+
+SessionToken = Annotated[str, Depends(session_token)]
+
+
+def identity(token: SessionToken, db: DB) -> tuple[User, LoginSession]:
     row = db.execute(select(User, LoginSession).join(LoginSession, LoginSession.user_id == User.id).where(
         LoginSession.token_hash == token_digest(token), LoginSession.revoked_at.is_(None),
         LoginSession.expires_at > datetime.now(UTC), LoginSession.absolute_expires_at > datetime.now(UTC), User.status == 'active')).first()
@@ -63,16 +70,16 @@ def identity(request: Request, db: DB) -> tuple[User, LoginSession]:
 Identity = Annotated[tuple[User, LoginSession], Depends(identity)]
 
 
-def mutation(request: Request, actor: Identity, db: DB) -> tuple[User, LoginSession]:
+def mutation(request: Request, actor: Identity, token: SessionToken, db: DB) -> tuple[User, LoginSession]:
     origin(request)
-    expected = token_digest('csrf:' + request.cookies[COOKIE])
+    expected = token_digest('csrf:' + token)
     supplied = request.headers.get('x-csrf-token', '')
-    if not hmac.compare_digest(expected, supplied):
+    if not supplied.isascii() or not hmac.compare_digest(expected, supplied):
         raise HTTPException(403, 'CSRF rejected')
     user = db.scalar(select(User).where(User.id == actor[0].id, User.status == 'active').with_for_update())
     if user is None:
         raise HTTPException(401, 'Authentication required')
-    return identity(request, db)
+    return identity(token, db)
 
 
 Mutation = Annotated[tuple[User, LoginSession], Depends(mutation)]

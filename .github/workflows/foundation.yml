@@ -3,6 +3,20 @@ on: [push, pull_request]
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: researchmind
+          POSTGRES_PASSWORD: ci-disposable-password
+          POSTGRES_DB: researchmind_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U researchmind -d researchmind_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -11,8 +25,9 @@ jobs:
       - run: pip install uv
       - run: uv sync --locked
         working-directory: backend
-      - run: uv run pytest && uv run ruff check . && uv run mypy app
-        working-directory: backend
+      - run: bash scripts/phase2_acceptance.sh
+        env:
+          RESEARCHMIND_TEST_POSTGRES_URL: postgresql+psycopg://researchmind:ci-disposable-password@localhost:5432/researchmind_test
   frontend:
     runs-on: ubuntu-latest
     steps:

@@ -1,14 +1,10 @@
-import os
-
 from sqlalchemy import create_engine, pool
-from sqlalchemy.engine import make_url
 
 from alembic import context
+from app.db.connection import database_url
 from app.db.models import Base
 
-url = make_url(os.environ['RESEARCHMIND_DATABASE_URL'])
-if url.get_backend_name() != 'postgresql':
-    raise ValueError('PostgreSQL is required for migrations')
+url = database_url()
 
 if context.is_offline_mode():
     context.configure(url=url, target_metadata=Base.metadata, literal_binds=True)

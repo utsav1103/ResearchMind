@@ -1,5 +1,5 @@
 # API contract
-Implemented: GET /health/live, /health/ready (503 until infrastructure), /api/v1/status. All remaining endpoints below are planned, not available.
+GET `/health/live` reports process liveness. GET `/health/ready` checks that the database is reachable and has an Alembic revision. GET `/api/v1/status` reports the current implementation phase.
 
 Prefix /api/v1: POST auth/register, auth/login, auth/logout, auth/refresh; GET/PATCH/DELETE users/me; GET/POST workspaces; GET/PATCH/DELETE workspaces/{id}.
 
@@ -32,7 +32,7 @@ PATCH /users/me accepts display_name (1–120 characters), authenticated with CS
 Workspace GET list accepts `limit` (1–100) and `after` (UUID); response remains an array, with `X-Next-Cursor` when more rows exist. Account and workspace DELETE require JSON `{ "password": "current password" }` in addition to session and CSRF. Owner-only PUT/DELETE `/workspaces/{workspace_id}/documents/{document_id}/grants/{user_id}` return 204; PUT requires active document and active member. These are backend contracts, not yet frontend features.
 
 ### Phase 2F contract additions
-Owner-only DELETE `/workspaces/{workspace_id}/documents/{document_id}` accepts the current password in the JSON body plus session, Origin and CSRF. Returns 202 with `{"status":"deleting"}`; repeated requests before physical removal are idempotent. Access is revoked immediately and a tenant-scoped deletion intent is persisted. A missing/foreign target returns 404. The current status endpoint reports phase `2F`, status `incomplete`. Readiness remains 503. Real derived-store cleanup and frontend workflows are not yet available.
+Owner-only DELETE `/workspaces/{workspace_id}/documents/{document_id}` accepts the current password in the JSON body plus session, Origin and CSRF. Returns 202 with `{"status":"deleting"}`. Repeated requests before physical removal are idempotent. Access is revoked immediately and a tenant-scoped deletion intent is persisted. A missing or foreign target returns 404. The current status endpoint reports phase `3` and status `incomplete`. Derived-store cleanup is pending.
 
 ### arXiv metadata search
 

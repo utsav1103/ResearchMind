@@ -4,13 +4,28 @@ The recorder checks schema declarations, not SQL execution or data migration eff
 """
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy.dialects import postgresql
 
 from alembic import op
+from app.db.connection import database_url
 from app.db.models import Base
+
+
+@pytest.mark.parametrize('scheme', ['postgresql', 'postgresql+psycopg'])
+def test_database_url_uses_psycopg_and_preserves_options(monkeypatch, scheme):
+    monkeypatch.setenv(
+        'RESEARCHMIND_DATABASE_URL',
+        f'{scheme}://user:sample%40password@db.example.test/researchmind?sslmode=require&channel_binding=require',
+    )
+    url = database_url()
+    assert url.drivername == 'postgresql+psycopg'
+    assert url.password == 'sample@password'
+    assert url.database == 'researchmind'
+    assert dict(url.query) == {'sslmode': 'require', 'channel_binding': 'require'}
 
 
 def signature(table):
