@@ -1,0 +1,264 @@
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, update
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.db.connection import database
+from app.db.models import Base
+from app.db.models import Session as LoginSession
+from app.discovery.arxiv import ArxivDiscovery
+from app.discovery.routes import arxiv_discovery
+from app.main import app
+
+ORIGIN = {'Origin': 'http://localhost:5173'}
+
+
+@pytest.fixture
+def clients(monkeypatch):
+    from app.security.limits import _windows
+    _windows.clear()
+    monkeypatch.setenv('RESEARCHMIND_ORIGIN', ORIGIN['Origin'])
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+
+    def override():
+        with Session(engine, expire_on_commit=False) as db:
+            yield db
+
+    app.dependency_overrides[database] = override
+    with TestClient(app) as a, TestClient(app) as b:
+        yield a, b, engine
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+def login(client, email):
+    body = {'email': email, 'password': 'long-test-password'}
+    assert client.post('/api/v1/auth/register', json=body, headers=ORIGIN).status_code == 201
+    assert client.post('/api/v1/auth/login', json=body, headers=ORIGIN).status_code == 200
+
+
+def csrf(client):
+    return {**ORIGIN, 'X-CSRF-Token': client.cookies['rm_csrf']}
+
+
+def test_isolation_and_csrf(clients):
+    a, b, _ = clients
+    login(a, 'a@example.test')
+    login(b, 'b@example.test')
+    assert a.post('/api/v1/workspaces', json={'name': 'Private'}, headers=ORIGIN).status_code == 403
+    response = a.post('/api/v1/workspaces', json={'name': 'Private'}, headers=csrf(a))
+    assert response.status_code == 201
+    path = '/api/v1/workspaces/' + response.json()['id']
+    assert b.get(path).status_code == 404
+    assert b.patch(path, json={'name': 'Stolen'}, headers=csrf(b)).status_code == 404
+    assert b.get('/api/v1/workspaces').json() == []
+    assert a.patch(path, json={'name': 'Renamed'}, headers=csrf(a)).status_code == 200
+
+
+def test_rotation_logout(clients):
+    a, b, _ = clients
+    login(a, 'a@example.test')
+    b.cookies.set('rm_session', a.cookies['rm_session'])
+    assert a.post('/api/v1/auth/refresh', headers=csrf(a)).status_code == 200
+    assert b.get('/api/v1/users/me').status_code == 401
+    assert a.post('/api/v1/auth/logout', headers=csrf(a)).status_code == 204
+    assert a.get('/api/v1/users/me').status_code == 401
+
+
+def test_expiry(clients):
+    a, _, engine = clients
+    login(a, 'a@example.test')
+    with Session(engine) as db:
+        db.execute(update(LoginSession).values(expires_at=datetime.now(UTC)-timedelta(seconds=1)))
+        db.commit()
+    assert a.get('/api/v1/users/me').status_code == 401
+
+
+def test_origin_and_bad_credentials(clients):
+    a, _, _ = clients
+    body = {'email': 'a@example.test', 'password': 'long-test-password'}
+    assert a.post('/api/v1/auth/register', json=body).status_code == 403
+    assert a.post('/api/v1/auth/login', json=body, headers=ORIGIN).status_code == 401
+    login(a, body['email'])
+    assert a.post('/api/v1/auth/register', json=body, headers=ORIGIN).status_code == 409
+    assert a.post('/api/v1/auth/logout', headers={**csrf(a), 'Origin': 'https://evil.test'}).status_code == 403
+
+
+def test_profile_and_safe_validation(clients):
+    a, _, _ = clients
+    login(a, 'a@example.test')
+    secret = 'secret-should-not-be-echoed'
+    response = a.patch('/api/v1/users/me', json={'display_name': 'Researcher', 'role': secret}, headers=csrf(a))
+    assert response.status_code == 422 and secret not in response.text
+    assert response.json()['error']['request_id'] == response.headers['X-Request-ID']
+    assert a.patch('/api/v1/users/me', json={'display_name': 'Researcher'}, headers=csrf(a)).json()['display_name'] == 'Researcher'
+
+
+def test_rate_limit(clients):
+    a, _, _ = clients
+    for _ in range(10):
+        assert a.post('/api/v1/auth/login', json={'email': 'missing@example.test', 'password': 'long-test-password'}, headers=ORIGIN).status_code == 401
+    response = a.post('/api/v1/auth/login', json={'email': 'missing@example.test', 'password': 'long-test-password'}, headers=ORIGIN)
+    assert response.status_code == 429 and 'Retry-After' in response.headers
+
+
+def test_absolute_deadline(clients):
+    a, _, engine = clients
+    login(a, 'a@example.test')
+    with Session(engine) as db:
+        db.execute(update(LoginSession).values(absolute_expires_at=datetime.now(UTC)-timedelta(seconds=1)))
+        db.commit()
+    assert a.post('/api/v1/auth/refresh', headers=csrf(a)).status_code == 401
+
+
+def test_deletion_intent(clients):
+    from sqlalchemy import select
+
+    from app.db.models import OutboxEvent
+    a, b, engine = clients
+    login(a, 'a@example.test')
+    login(b, 'b@example.test')
+    path = '/api/v1/workspaces/' + a.post('/api/v1/workspaces', json={'name': 'Private'}, headers=csrf(a)).json()['id']
+    assert b.request('DELETE', path, headers=csrf(b), json={'password': 'long-test-password'}).status_code == 404
+    assert a.request('DELETE', path, headers=csrf(a), json={'password': 'long-test-password'}).status_code == 202
+    assert a.request('DELETE', path, headers=csrf(a), json={'password': 'long-test-password'}).status_code == 202
+    assert a.get(path).status_code == 404
+    assert a.request('DELETE', '/api/v1/users/me', headers=csrf(a), json={'password': 'long-test-password'}).status_code == 202
+    assert a.get('/api/v1/users/me').status_code == 401
+    with Session(engine) as db:
+        assert sorted(db.scalars(select(OutboxEvent.kind))) == ['delete_account', 'delete_workspace']
+
+
+def test_document_grant_isolation(clients):
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from app.db.models import Document, DocumentGrant, Membership, User
+    from app.security.authorization import document_allowed
+    a, b, engine = clients
+    login(a, 'a@example.test')
+    login(b, 'b@example.test')
+    wid = UUID(a.post('/api/v1/workspaces', json={'name': 'Private'}, headers=csrf(a)).json()['id'])
+    with Session(engine) as db:
+        owner = db.scalar(select(User).where(User.email == 'a@example.test'))
+        viewer = db.scalar(select(User).where(User.email == 'b@example.test'))
+        doc = Document(workspace_id=wid, title='Synthetic', content_hash='a'*64)
+        db.add(doc)
+        db.flush()
+        assert document_allowed(db, owner.id, wid, doc.id)
+        assert not document_allowed(db, viewer.id, wid, doc.id)
+        db.add(Membership(workspace_id=wid, user_id=viewer.id, role='viewer'))
+        db.flush()
+        assert not document_allowed(db, viewer.id, wid, doc.id)
+        db.add(DocumentGrant(workspace_id=wid, document_id=doc.id, user_id=viewer.id))
+        db.flush()
+        assert document_allowed(db, viewer.id, wid, doc.id)
+        doc.status = 'deleting'
+        db.flush()
+        assert not document_allowed(db, owner.id, wid, doc.id)
+
+
+def test_pagination_and_reauthentication(clients):
+    a, _, _ = clients
+    login(a, 'a@example.test')
+    for name in ('One', 'Two', 'Three'):
+        assert a.post('/api/v1/workspaces', json={'name': name}, headers=csrf(a)).status_code == 201
+    first = a.get('/api/v1/workspaces?limit=2')
+    second = a.get('/api/v1/workspaces', params={'after': first.headers['X-Next-Cursor'], 'limit': 2})
+    assert len(first.json()) == 2 and len(second.json()) == 1
+    assert len({row['id'] for row in first.json()+second.json()}) == 3
+    path = '/api/v1/workspaces/' + first.json()[0]['id']
+    assert a.delete(path, headers=csrf(a)).status_code == 422
+    assert a.request('DELETE', path, headers=csrf(a), json={'password': 'wrong-password-long'}).status_code == 401
+    assert a.get(path).status_code == 200
+
+
+def test_grant_routes(clients):
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from app.db.models import Document, Membership, User
+    from app.security.authorization import document_allowed
+    a, b, engine = clients
+    login(a, 'a@example.test')
+    login(b, 'b@example.test')
+    wid = UUID(a.post('/api/v1/workspaces', json={'name': 'Private'}, headers=csrf(a)).json()['id'])
+    with Session(engine, expire_on_commit=False) as db:
+        viewer = db.scalar(select(User).where(User.email == 'b@example.test'))
+        doc = Document(workspace_id=wid, title='Synthetic', content_hash='b'*64)
+        db.add_all([doc, Membership(workspace_id=wid, user_id=viewer.id, role='viewer')])
+        db.commit()
+        did, uid = doc.id, viewer.id
+    path = f'/api/v1/workspaces/{wid}/documents/{did}/grants/{uid}'
+    assert b.put(path, headers=csrf(b)).status_code == 404
+    assert a.put(path, headers=csrf(a)).status_code == 204
+    assert a.put(path, headers=csrf(a)).status_code == 204
+    with Session(engine) as db:
+        assert document_allowed(db, uid, wid, did)
+    assert a.delete(path, headers=csrf(a)).status_code == 204
+    with Session(engine) as db:
+        assert not document_allowed(db, uid, wid, did)
+
+
+def test_database_outage(clients):
+    from sqlalchemy.exc import OperationalError
+    a, _, _ = clients
+    def unavailable():
+        raise OperationalError('private SQL', {}, Exception('private connection'))
+    app.dependency_overrides[database] = unavailable
+    response = a.get('/api/v1/users/me')
+    assert response.status_code == 503
+    assert 'private' not in response.text
+
+
+def test_document_deletion_scope(clients):
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from app.db.models import Document, OutboxEvent
+    from app.security.authorization import document_allowed
+    a, b, engine = clients
+    login(a, 'a@example.test')
+    login(b, 'b@example.test')
+    wid = UUID(a.post('/api/v1/workspaces', json={'name': 'Private'}, headers=csrf(a)).json()['id'])
+    with Session(engine, expire_on_commit=False) as db:
+        doc = Document(workspace_id=wid, title='Synthetic', content_hash='b'*64)
+        db.add(doc)
+        db.commit()
+        did = doc.id
+    path = f'/api/v1/workspaces/{wid}/documents/{did}'
+    body = {'password': 'long-test-password'}
+    assert b.request('DELETE', path, headers=csrf(b), json=body).status_code == 404
+    assert a.request('DELETE', path, headers=csrf(a), json=body).status_code == 202
+    assert a.request('DELETE', path, headers=csrf(a), json=body).status_code == 202
+    with Session(engine) as db:
+        intent = db.scalar(select(OutboxEvent))
+        assert intent.kind == 'delete_document' and intent.workspace_id == wid
+        assert not document_allowed(db, UUID(a.get('/api/v1/users/me').json()['id']), wid, did)
+
+
+def test_discovery_requires_login_and_returns_provider_metadata(clients, monkeypatch):
+    api, _, _ = clients
+    path = '/api/v1/discovery/search'
+    assert api.get(path, params={'query': 'attention'}).status_code == 401
+    login(api, 'discovery@example.test')
+    feed = (
+        '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:s="http://a9.com/-/spec/opensearch/1.1/">'
+        '<s:totalResults>1</s:totalResults><entry><id>https://arxiv.org/abs/1706.03762v1</id>'
+        '<title>Attention Is All You Need</title></entry></feed>'
+    )
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, text=feed))
+    with httpx.Client(transport=transport) as client:
+        provider = ArxivDiscovery(client)
+        monkeypatch.setitem(app.dependency_overrides, arxiv_discovery, lambda: provider)
+        response = api.get(path, params={'query': 'attention'})
+        assert response.status_code == 200
+        assert response.json()['records'][0]['identifier'] == '1706.03762'

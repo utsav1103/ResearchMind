@@ -21,3 +21,21 @@ Planned opaque cookie sessions and CSRF, cursor pagination, multipart PDF upload
 - Report export format parameter: markdown, pdf or bibtex; authorize source evidence and report before generating.
 
 These contracts are design commitments, not implemented endpoints.
+
+## Phase 2B implementation update
+Implemented POST auth/register (201), login, refresh, logout (204), GET users/me, GET/POST workspaces, GET/PATCH workspaces/{id}. Exact Origin required on auth writes; authenticated mutations also require X-CSRF-Token from rm_csrf cookie. Session expires after eight hours and refresh rotates the token. Workspace list currently capped at 100 without pagination. Deletion and profile updates remain unimplemented. Error envelope still uses FastAPI defaults. This supersedes the initial planned-only status for these routes.
+
+### Phase 2C additions
+PATCH /users/me accepts display_name (1–120 characters), authenticated with CSRF. DELETE /users/me and DELETE /workspaces/{id} return 202 for durable deletion intent, not physical deletion. Workspace deletion requires actual owner. Errors use {error: {code, message, request_id}}; validation input is never echoed. Login/register have process-local per-IP admission limits (10/minute each); 429 includes Retry-After. Sessions have an absolute 24-hour deadline. Physical cleanup and distributed limits are pending; not production-ready.
+
+### Phase 2D contract changes
+Workspace GET list accepts `limit` (1–100) and `after` (UUID); response remains an array, with `X-Next-Cursor` when more rows exist. Account and workspace DELETE require JSON `{ "password": "current password" }` in addition to session and CSRF. Owner-only PUT/DELETE `/workspaces/{workspace_id}/documents/{document_id}/grants/{user_id}` return 204; PUT requires active document and active member. These are backend contracts, not yet frontend features.
+
+### Phase 2F contract additions
+Owner-only DELETE `/workspaces/{workspace_id}/documents/{document_id}` accepts the current password in the JSON body plus session, Origin and CSRF. Returns 202 with `{"status":"deleting"}`; repeated requests before physical removal are idempotent. Access is revoked immediately and a tenant-scoped deletion intent is persisted. A missing/foreign target returns 404. The current status endpoint reports phase `2F`, status `incomplete`. Readiness remains 503. Real derived-store cleanup and frontend workflows are not yet available.
+
+### arXiv metadata search
+
+`GET /api/v1/discovery/search` requires a valid session cookie. Pass a literal `query` of up to 200 characters, an optional `limit` from 1 to 25 (default 10), and the returned integer `next_cursor` as `cursor` for subsequent pages. The API searches the first 1,000 provider results. Results contain a canonical arXiv ID, title, authors, publication year, DOI when present, and abstract-page URL. Results are marked `metadata_only`. Versioned IDs are deduplicated within each page. A 429 indicates throttling and a 502 indicates provider failure.
+
+This first adapter uses the [arXiv Atom API](https://info.arxiv.org/help/api/user-manual.html). OpenAlex, Semantic Scholar, cross-provider deduplication, and advanced filters are pending.

@@ -1,4 +1,4 @@
-# Proposed relational design (not migrated)
+# Relational design and implementation status
 UUID primary keys, UTC timestamps. Workspace-scoped rows use composite foreign keys to prevent cross-tenant relationships.
 
 | Entity | Relationships and constraints |
@@ -59,3 +59,9 @@ erDiagram
 ```
 
 Workspace-scoped child references must include the workspace key, including citation and claim evidence links. Use restrictive deletion for shared paper metadata; workspace-owned associations are removed during authorized cleanup. A deleted or inactive document is excluded from all retrieval immediately, even if vector cleanup is delayed. Final column types and migration tests belong to Phase 2.
+
+## Phase 2E implementation note
+Revision 0005 introduces the remaining named research tables as SQLAlchemy Core tables in `app/db/research_schema.py`. This is an initial schema implementation, not a completed research workflow. Workspace-owned tables cascade on workspace deletion; shared papers are restricted while referenced. Membership-linked conversations and jobs cascade on membership deletion. Review retention policy before enabling sharing. Job state transitions, richer retry metadata and migration parity require further verification.
+
+## Phase 2F implementation note
+Revision 0006 adds document size and parser/embedding version fields, chunk provenance version fields, public paper access status/URL, job state/progress/attempt checks, and outbox retry state, due index and scoped document deletion intents. Blob keys are derived from workspace/document UUIDs (`<workspace>/<document>.pdf`); no redundant caller-controlled storage path is persisted. Existing records may have unknown/null extraction metadata. Outbox target IDs deliberately survive physical deletion (no target FK); document events carry their workspace UUID and the service checks it against any existing target. Workspace and account events use the target UUID as their scope. Outbox event kinds are limited to current deletion events; future event types require a migration. Shared paper records must contain public metadata only. FK integrity does not replace authorized service queries. The offline migration contract test compares declared column types/nullability/defaults, constraints and indexes across the six revisions; actual PostgreSQL reflection and migration execution remain required.

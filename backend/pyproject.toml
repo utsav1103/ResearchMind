@@ -2,9 +2,24 @@
 name = "researchmind-ai"
 version = "0.1.0"
 requires-python = ">=3.12,<3.14"
-dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pydantic>=2,<3"]
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "pydantic>=2,<3",
+    "SQLAlchemy>=2.0,<2.1",
+    "alembic>=1.14,<2",
+    "argon2-cffi>=23.1,<26",
+    "psycopg[binary]>=3.2,<4",
+    "defusedxml>=0.7,<1",
+    "httpx>=0.27,<1",
+]
 [dependency-groups]
-dev = ["pytest>=8,<10", "httpx>=0.27,<1", "ruff>=0.9,<1", "mypy>=1.13,<2"]
+dev = [
+    "pytest>=8,<10",
+    "ruff>=0.9,<1",
+    "mypy>=1.13,<2",
+    "types-defusedxml>=0.7,<1",
+]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 [tool.ruff]
