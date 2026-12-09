@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core.config import load_settings
 from app.core.logging import configure_logging
 from app.db.connection import engine
+from app.discovery.documents import router as documents_router
 from app.discovery.library import router as library_router
 from app.discovery.routes import router as discovery_router
 from app.security.routes import router as identity_router
@@ -72,6 +73,7 @@ def status() -> dict[str, str]:
 app.include_router(identity_router)
 app.include_router(discovery_router)
 app.include_router(library_router)
+app.include_router(documents_router)
 
 
 def error_response(request: Request, status: int, code: str, message: str, headers: Mapping[str, str] | None = None) -> JSONResponse:

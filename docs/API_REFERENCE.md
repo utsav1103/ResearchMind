@@ -45,3 +45,10 @@ Owner-only DELETE `/workspaces/{workspace_id}/documents/{document_id}` accepts t
 `GET /api/v1/discovery/search` requires a valid session cookie. Pass a literal `query` of up to 200 characters, an optional `limit` from 1 to 25 (default 10), and the returned integer `next_cursor` as `cursor` for subsequent pages. The API searches the first 1,000 provider results. Results contain a canonical arXiv ID, title, authors, publication year, DOI when present, and abstract-page URL. Results are marked `metadata_only`. Versioned IDs are deduplicated within each page. A 429 indicates throttling and a 502 indicates provider failure.
 
 This first adapter uses the [arXiv Atom API](https://info.arxiv.org/help/api/user-manual.html). OpenAlex, Semantic Scholar, cross-provider deduplication, and advanced filters are pending.
+
+### PDF intake and ingestion status
+
+- `POST /api/v1/workspaces/{id}/documents/upload?title=...` accepts a raw `application/pdf` request body.
+- `POST /api/v1/workspaces/{id}/documents/import?identifier=...` downloads the PDF for an arXiv record already saved in that workspace. Writes require workspace edit permission and CSRF validation.
+- `GET /api/v1/workspaces/{id}/documents` lists accessible documents with their latest ingestion status. It supports `limit` and an `after` cursor returned in `X-Next-Cursor`.
+- Intake returns HTTP 202 with the document status. Identical bytes are deduplicated within a workspace. The separate ingestion worker persists page-aware text and marks the job as succeeded, retrying, or failed.

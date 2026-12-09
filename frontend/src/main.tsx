@@ -22,7 +22,10 @@ class ApiError extends Error {
     super({
       401: 'The session or credentials are invalid.',
       403: 'The request was rejected. Check the configured frontend origin.',
-      409: 'Registration is unavailable for this email.',
+      408: 'The upload timed out. Try again.',
+      409: 'The requested change conflicts with an existing record.',
+      413: 'The PDF exceeds the 50 MB limit.',
+      415: 'Choose a PDF file.',
       422: 'Check the submitted values and try again.',
       429: 'Too many requests. Wait a moment and try again.',
       502: 'arXiv is unavailable right now.',
@@ -45,6 +48,71 @@ function write(method: string, body?: object): RequestInit {
   return { method, headers, body: body ? JSON.stringify(body) : undefined };
 }
 
+type DocumentStatus = { id: string; title: string; state: string | null; progress: number | null };
+
+function WorkspaceDocuments({ path, revision, busy, upload }: {
+  path: string; revision: number; busy: boolean; upload: (file: File) => void;
+}) {
+  const [documents, setDocuments] = useState<DocumentStatus[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await request(path, { signal: controller.signal });
+        const rows: DocumentStatus[] = await response.json();
+        if (controller.signal.aborted) return;
+        setDocuments(rows);
+        setCursor(response.headers.get('X-Next-Cursor'));
+        setError('');
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not load PDFs.');
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [path, revision, refresh]);
+
+  async function more() {
+    if (!cursor) return;
+    setLoadingMore(true);
+    try {
+      const response = await request(path + '?' + new URLSearchParams({ after: cursor }));
+      const rows: DocumentStatus[] = await response.json();
+      setDocuments(previous => [...previous, ...rows]);
+      setCursor(response.headers.get('X-Next-Cursor'));
+      setError('');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not load PDFs.');
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  return <section aria-label="Workspace PDFs">
+    <h2>Workspace PDFs</h2>
+    <form className="inline-form" onSubmit={event => {
+      event.preventDefault();
+      const file = new FormData(event.currentTarget).get('pdf');
+      if (file instanceof File && file.name) upload(file);
+    }}>
+      <label>Choose PDF<input name="pdf" type="file" accept=".pdf,application/pdf" required /></label>
+      <button disabled={busy}>Upload PDF</button>
+    </form>
+    <button disabled={busy || loadingMore} onClick={() => setRefresh(value => value + 1)}>Refresh ingestion status</button>
+    {error && <p className="error" role="alert">{error}</p>}
+    {documents.length > 0 && <ul className="paper-list">{documents.map(item => (
+      <li key={item.id}><span>{item.title}</span><span>{item.state === 'succeeded' ? 'Text ready'
+        : item.state === 'failed' ? 'Extraction failed' : item.state ?? 'No ingestion job'}</span></li>
+    ))}</ul>}
+    {cursor && <button disabled={busy || loadingMore} onClick={() => void more()}>More PDFs</button>}
+  </section>;
+}
+
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [busy, setBusy] = useState(true);
@@ -57,6 +125,7 @@ function App() {
   const [results, setResults] = useState<Results | null>(null);
   const [view, setView] = useState<View>('discover');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [documentRevision, setDocumentRevision] = useState(0);
 
   function clearSession() {
     setUser(null);
@@ -85,6 +154,10 @@ function App() {
 
   function libraryPath(workspace: Workspace) {
     return '/workspaces/' + workspace.id + '/library';
+  }
+
+  function documentsPath(workspace: Workspace) {
+    return '/workspaces/' + workspace.id + '/documents';
   }
 
   async function loadLibrary(workspace: Workspace, after?: string, signal?: AbortSignal) {
@@ -280,15 +353,33 @@ function App() {
                 {library?.papers.length ? <ul className="paper-list">{library.papers.map(paper => (
                   <li key={paper.identifier}>
                     <PaperDetails paper={paper} />
+                    <div>
+                    <button disabled={busy} onClick={() => void run(async () => {
+                      const params = new URLSearchParams({ identifier: paper.identifier });
+                      await request(documentsPath(library.workspace) + '/import?' + params, write('POST'));
+                      setDocumentRevision(value => value + 1);
+                    })}>Import PDF</button>
                     <button disabled={busy} onClick={() => void run(async () => {
                       const params = new URLSearchParams({ identifier: paper.identifier });
                       await request(libraryPath(library.workspace) + '?' + params, write('DELETE'));
                       await loadLibrary(library.workspace);
                     })}>Remove</button>
+                    </div>
                   </li>
                 ))}</ul> : <p>{library ? 'No saved papers yet.' : 'Choose a workspace to see its saved papers.'}</p>}
                 {library?.cursor && <button disabled={busy}
                   onClick={() => void run(() => loadLibrary(library.workspace, library.cursor ?? undefined))}>More saved papers</button>}
+                {library && <WorkspaceDocuments key={library.workspace.id}
+                  path={documentsPath(library.workspace)} revision={documentRevision} busy={busy}
+                  upload={file => void run(async () => {
+                    const options = write('POST');
+                    const headers = new Headers(options.headers);
+                    headers.set('Content-Type', 'application/pdf');
+                    const params = new URLSearchParams({ title: file.name });
+                    await request(documentsPath(library.workspace) + '/upload?' + params,
+                      { ...options, headers, body: file });
+                    setDocumentRevision(value => value + 1);
+                  })} />}
               </section>
             )}
           </main>

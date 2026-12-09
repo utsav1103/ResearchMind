@@ -13,9 +13,9 @@ cd backend
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Set `RESEARCHMIND_DATABASE_URL` in `backend/.env`. Paste your PostgreSQL provider's connection URL with its database name and SSL options. Both `postgresql://` and `postgresql+psycopg://` use the installed psycopg driver. Set `RESEARCHMIND_ORIGIN` to the exact frontend URL. The example uses `http://localhost:5173`. Git ignores `.env`.
+Set `RESEARCHMIND_DATABASE_URL` in `backend/.env`. The app accepts `postgresql://` and `postgresql+psycopg://`. For Supabase, copy the direct URL from **Connect** if your machine can reach it over IPv6. For IPv4, copy the **Session pooler** URL on port 5432, including its project-specific username. Use `sslmode=require` and percent-encode special characters in the database password. Use a dedicated development project with the **Data API** disabled so the public-schema tables are served through FastAPI. [Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
-For Supabase, copy the direct URL from **Connect** if your machine can reach it over IPv6. For IPv4, copy the **Session pooler** URL on port 5432, including its project-specific username. Use `sslmode=require` and percent-encode special characters in the database password. [Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres)
+Set `RESEARCHMIND_ORIGIN` to the exact frontend URL. The example uses `http://localhost:5173`. Git ignores `.env`.
 
 ### Backend with Python and pip
 
@@ -51,7 +51,23 @@ npm run dev
 
 Open [the frontend](http://localhost:5173), register and sign in, create a workspace, and search arXiv. The [API status endpoint](http://127.0.0.1:8000/api/v1/status) reports phase `3`. The [readiness endpoint](http://127.0.0.1:8000/health/ready) returns HTTP 503 if the database is unavailable or uninitialized.
 
-Select a workspace, search arXiv, then choose **Save to library** on a result. The library preserves the paper metadata across sessions. PDF import, uploads, background ingestion, and AI generation are pending.
+Select a workspace, search arXiv, then choose **Save to library** on a result. The library preserves the paper metadata across sessions. The library also accepts PDF uploads and arXiv PDF imports. AI answers and vector indexing are pending.
+
+## PDF ingestion
+
+Start the worker in a separate PowerShell window from `backend`, using the same `.env` as the API:
+
+```powershell
+$python = ".\.venv-pip\Scripts\python.exe"
+$dotenv = ".\.venv-pip\Scripts\dotenv.exe"
+& $dotenv -f .env run -- $python -m app.workers.ingestion
+```
+
+For the uv environment, run `uv run --locked --env-file .env python -m app.workers.ingestion`.
+
+Open **Saved papers**, then choose **Import PDF** on a saved arXiv result or **Upload PDF** for a local file. Use **Refresh ingestion status** to see the result. **Text ready** means page-aware text chunks were saved in PostgreSQL. Scans without a text layer and encrypted PDFs are unsupported. Limits are 50 MB and 500 pages.
+
+The API and worker both use `backend/volumes/pdfs` by default. Set `RESEARCHMIND_PDF_ROOT` to the same private, persistent folder for both processes to override it. Supabase hosts the database in this setup, and the PDFs stay on your machine.
 
 ## Checks
 

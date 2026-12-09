@@ -64,3 +64,11 @@ Recovered Phase 2F from the Git bundle. Refreshed the Python lock and installed 
 Phase 2's existing acceptance script passed the upgrade, downgrade, and re-upgrade roundtrip, schema drift check, 41 backend tests including all five live PostgreSQL tests, Ruff, mypy, and dependency compatibility on disposable PostgreSQL 19 beta. Operational cleanup integrations remain pending for the derived stores that will be introduced with later phases.
 
 Started Phase 3 with authenticated arXiv metadata search, bounded provider access, normalized records, pagination, and per-page ID deduplication. With the new discovery tests, the same acceptance run passed 47 tests with zero skips. The frontend production build also passed. Starlette emits a non-failing TestClient transport deprecation warning. Live arXiv connectivity could not be verified because the environment could not resolve the provider hostname. OpenAlex, Semantic Scholar, library import, manual uploads, and background ingestion remain pending.
+
+## Phase 3 PDF intake
+
+Workspace PDF upload, import of saved arXiv PDFs, byte-level deduplication,
+and document status are implemented. A separate PostgreSQL-backed worker
+extracts page-aware text and stores it in chunks. PDFs use private local
+storage. OCR, hosted blob storage, additional discovery providers, embeddings,
+retrieval, and Gemini generation remain pending.

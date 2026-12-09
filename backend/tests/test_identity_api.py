@@ -289,3 +289,104 @@ def test_workspace_library_is_scoped_paginated_and_idempotent(clients):
     assert [row['url'] for row in second.json()] == ['https://arxiv.org/abs/hep-th/9901001']
     assert owner.delete(path, params={'identifier': paper['identifier']}, headers=csrf(owner)).status_code == 204
     assert [row['identifier'] for row in owner.get(path).json()] == ['1706.03762']
+
+
+def test_pdf_intake_and_worker(clients, tmp_path, monkeypatch):
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+    from sqlalchemy import select
+
+    from app.db.research_schema import chunks
+    from app.discovery.documents import document_storage
+    from app.workers.ingestion import process_one
+
+    monkeypatch.setenv('RESEARCHMIND_PDF_ROOT', str(tmp_path))
+    owner, outsider, engine = clients
+    login(owner, 'pdf-owner@example.test')
+    login(outsider, 'pdf-outsider@example.test')
+    workspace = owner.post('/api/v1/workspaces', json={'name': 'PDFs'}, headers=csrf(owner)).json()
+    base = '/api/v1/workspaces/' + workspace['id']
+    path = base + '/documents'
+    headers = {**csrf(owner), 'Content-Type': 'application/pdf'}
+
+    writer = PdfWriter()
+    for text in ('First page', 'Second page'):
+        page = writer.add_blank_page(width=300, height=300)
+        stream = DecodedStreamObject()
+        stream.set_data(f'BT /F1 12 Tf 20 20 Td ({text}) Tj ET'.encode())
+        page.replace_contents(stream)
+        page[NameObject('/Resources')] = DictionaryObject({
+            NameObject('/Font'): DictionaryObject({
+                NameObject('/F1'): DictionaryObject({
+                    NameObject('/Type'): NameObject('/Font'),
+                    NameObject('/Subtype'): NameObject('/Type1'),
+                    NameObject('/BaseFont'): NameObject('/Helvetica'),
+                }),
+            }),
+        })
+    buffer = BytesIO()
+    writer.write(buffer)
+    pdf = buffer.getvalue()
+
+    assert outsider.get(path).status_code == 404
+    assert owner.post(path + '/upload?title=test', headers=headers, content=b'not a pdf').status_code == 422
+    response = owner.post(path + '/upload?title=Example', headers=headers, content=pdf)
+    assert response.status_code == 202
+    queued = response.json()
+    assert queued['state'] == 'queued'
+    assert owner.post(path + '/upload?title=Duplicate', headers=headers, content=pdf).json() == queued
+    assert owner.get(path).json() == [queued]
+
+    with Session(engine) as db:
+        assert process_one(db, document_storage()) is True
+        assert process_one(db, document_storage()) is False
+        assert db.execute(select(chunks.c.page_start, chunks.c.text).order_by(chunks.c.ordinal)).all() == [
+            (1, 'First page'), (2, 'Second page'),
+        ]
+    assert owner.get(path).json() == [{**queued, 'state': 'succeeded', 'progress': 100}]
+
+    response = owner.post(path + '/upload?title=Broken', headers=headers, content=b'%PDF-1.7\nbroken')
+    assert response.status_code == 202
+    failed_id = response.json()['id']
+    with Session(engine) as db:
+        assert process_one(db, document_storage()) is True
+    failed = next(doc for doc in owner.get(path).json() if doc['id'] == failed_id)
+    assert failed['state'] == 'failed'
+
+
+def test_import_pdf_requires_saved_arxiv_record(clients, tmp_path, monkeypatch):
+    from app.discovery import documents
+
+    monkeypatch.setenv('RESEARCHMIND_PDF_ROOT', str(tmp_path))
+    owner, outsider, _ = clients
+    login(owner, 'import-owner@example.test')
+    login(outsider, 'import-outsider@example.test')
+    workspace = owner.post('/api/v1/workspaces', json={'name': 'Imports'}, headers=csrf(owner)).json()
+    base = '/api/v1/workspaces/' + workspace['id']
+    path = base + '/documents/import?identifier=1706.03762'
+    assert owner.post(path, headers=csrf(owner)).status_code == 404
+    paper = {'identifier': '1706.03762', 'title': 'Saved paper', 'authors': ['Author']}
+    assert owner.put(base + '/library', json=paper, headers=csrf(owner)).status_code == 204
+
+    def stream(method, url, **kwargs):
+        assert method == 'GET'
+        assert url == 'https://arxiv.org/pdf/1706.03762'
+        assert kwargs['follow_redirects'] is False
+
+        class Download:
+            def __enter__(self):
+                return httpx.Response(200, content=b'%PDF-1.7\nmock', request=httpx.Request(method, url))
+
+            def __exit__(self, *args):
+                return None
+
+        return Download()
+
+    monkeypatch.setattr(documents.httpx, 'stream', stream)
+    assert outsider.post(path, headers=csrf(outsider)).status_code == 404
+    response = owner.post(path, headers=csrf(owner))
+    assert response.status_code == 202
+    assert response.json()['title'] == 'Saved paper'
+    assert response.json()['state'] == 'queued'
