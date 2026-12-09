@@ -11,7 +11,6 @@ __pycache__/
 .mypy_cache/
 *.pyc
 *.pdf
-!data/fixtures/*.pdf
 volumes/
 *.sqlite*
 *.log
