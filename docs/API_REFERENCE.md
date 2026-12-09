@@ -1,6 +1,12 @@
 # API contract
 GET `/health/live` reports process liveness. GET `/health/ready` checks that the database is reachable and has an Alembic revision. GET `/api/v1/status` reports the current implementation phase.
 
+## Workspace library
+
+Authenticated workspace members can list saved arXiv metadata with `GET /api/v1/workspaces/{workspace_id}/library`. Use `limit` and the `X-Next-Cursor` response value as `after` for additional pages.
+
+Workspace owners and editors can save metadata with `PUT` on the same path. The JSON body accepts `identifier`, `title`, `authors`, and optional `year` and `doi`. Repeated saves of the same arXiv paper return HTTP 204. Use `DELETE` on the same path with the `identifier` query parameter to remove a saved paper. Both writes require the session, Origin, and CSRF protections.
+
 Prefix /api/v1: POST auth/register, auth/login, auth/logout, auth/refresh; GET/PATCH/DELETE users/me; GET/POST workspaces; GET/PATCH/DELETE workspaces/{id}.
 
 Workspace prefix /api/v1/workspaces/{workspace_id}:

@@ -33,7 +33,7 @@ def pg_engine():
 
 def test_live_postgres_schema(pg_engine):
     with pg_engine.connect() as connection:
-        assert connection.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '0006_cleanup_reliability'
+        assert connection.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '0007_workspace_library'
         inspector = inspect(connection)
         assert set(Base.metadata.tables) == set(inspector.get_table_names()) - {'alembic_version'}
         context = MigrationContext.configure(connection, opts={'compare_type': True, 'compare_server_default': True})

@@ -42,6 +42,15 @@ paper_identifiers = Table("paper_identifiers", Base.metadata,
 )
 Index("ix_paper_identifiers_0", paper_identifiers.c.paper_id)
 
+workspace_papers = Table("workspace_papers", Base.metadata,
+    Column("workspace_id", Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True),
+    Column("identifier", String(64), primary_key=True),
+    Column("title", String(500), nullable=False),
+    Column("authors", JSON, nullable=False),
+    Column("year", Integer, nullable=True),
+    Column("doi", String(255), nullable=True),
+)
+
 chunks = Table("chunks", Base.metadata,
     Column("id", Uuid, primary_key=True, default=uuid4),
     Column("workspace_id", Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),

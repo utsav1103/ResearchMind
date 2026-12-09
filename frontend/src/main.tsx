@@ -4,8 +4,18 @@ import './style.css';
 
 type User = { email: string; display_name: string };
 type Workspace = { id: string; name: string };
-type Paper = { identifier: string; title: string; authors: string[]; year: number | null; url: string };
+type Paper = { identifier: string; title: string; authors: string[]; year: number | null; doi: string | null; url: string };
 type Results = { records: Paper[]; next_cursor: number | null };
+type View = 'discover' | 'library';
+
+function PaperDetails({ paper }: { paper: Paper }) {
+  const authors = paper.authors.slice(0, 4);
+  const byline = authors.join(', ') + (authors.length < paper.authors.length ? ' et al.' : '');
+  return <div>
+    <a href={paper.url} target="_blank" rel="noreferrer">{paper.title}</a>
+    <p>{[byline, paper.year].filter(Boolean).join(' · ')}</p>
+  </div>;
+}
 
 class ApiError extends Error {
   constructor(readonly status: number) {
@@ -42,15 +52,21 @@ function App() {
   const [register, setRegister] = useState(false);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceCursor, setWorkspaceCursor] = useState<string | null>(null);
+  const [library, setLibrary] = useState<{ workspace: Workspace; papers: Paper[]; cursor: string | null } | null>(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Results | null>(null);
+  const [view, setView] = useState<View>('discover');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   function clearSession() {
     setUser(null);
     setWorkspaces([]);
     setWorkspaceCursor(null);
+    setLibrary(null);
     setQuery('');
     setResults(null);
+    setView('discover');
+    setSidebarOpen(false);
   }
 
   async function loadWorkspaces(after?: string, signal?: AbortSignal) {
@@ -59,11 +75,33 @@ function App() {
     const rows: Workspace[] = await response.json();
     setWorkspaces(previous => after ? [...previous, ...rows] : rows);
     setWorkspaceCursor(response.headers.get('X-Next-Cursor'));
+    return rows;
   }
 
   function reportError(failure: unknown) {
     if (failure instanceof ApiError && failure.status === 401) clearSession();
     setError(failure instanceof ApiError ? failure.message : 'Could not reach the API. Try again.');
+  }
+
+  function libraryPath(workspace: Workspace) {
+    return '/workspaces/' + workspace.id + '/library';
+  }
+
+  async function loadLibrary(workspace: Workspace, after?: string, signal?: AbortSignal) {
+    const suffix = after ? '?' + new URLSearchParams({ after }) : '';
+    const response = await request(libraryPath(workspace) + suffix, { signal });
+    const papers: Paper[] = await response.json();
+    const cursor = response.headers.get('X-Next-Cursor');
+    setLibrary(previous => ({
+      workspace, cursor,
+      papers: after && previous?.workspace.id === workspace.id ? [...previous.papers, ...papers] : papers,
+    }));
+  }
+
+  async function saveToLibrary(workspace: Workspace, paper: Paper) {
+    const { identifier, title, authors, year, doi } = paper;
+    await request(libraryPath(workspace), write('PUT', { identifier, title, authors, year, doi }));
+    await loadLibrary(workspace);
   }
 
   useEffect(() => {
@@ -72,7 +110,8 @@ function App() {
       try {
         const response = await request('/users/me', { signal: controller.signal });
         setUser(await response.json());
-        await loadWorkspaces(undefined, controller.signal);
+        const [first] = await loadWorkspaces(undefined, controller.signal);
+        if (first) await loadLibrary(first, undefined, controller.signal);
       } catch (failure) {
         if (controller.signal.aborted) return;
         if (failure instanceof ApiError && failure.status === 401) clearSession();
@@ -85,7 +124,7 @@ function App() {
     return () => controller.abort();
   }, []);
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<unknown>) {
     setBusy(true);
     setError('');
     try {
@@ -108,7 +147,8 @@ function App() {
       }
       const response = await request('/auth/login', write('POST', credentials));
       setUser(await response.json());
-      await loadWorkspaces();
+      const [first] = await loadWorkspaces();
+      if (first) await loadLibrary(first);
     });
   }
 
@@ -118,9 +158,11 @@ function App() {
     const name = String(new FormData(form).get('name')).trim();
     if (!name) return;
     void run(async () => {
-      await request('/workspaces', write('POST', { name }));
+      const workspace: Workspace = await (await request('/workspaces', write('POST', { name }))).json();
       form.reset();
       await loadWorkspaces();
+      await loadLibrary(workspace);
+      setSidebarOpen(false);
     });
   }
 
@@ -140,10 +182,22 @@ function App() {
     });
   }
 
+  const options = library && !workspaces.some(workspace => workspace.id === library.workspace.id)
+    ? [...workspaces, library.workspace]
+    : workspaces;
+
   return (
-    <main>
-      <header>
-        <h1>ResearchMind AI</h1>
+    <div className={user ? 'site signed-in' : 'site signed-out'}>
+      <header className="topbar">
+        <div className="topbar-brand">
+          <span>ResearchMind AI</span>
+          {user && <button className="sidebar-toggle" type="button" aria-controls="workspace-sidebar"
+            aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(open => !open)}>Workspaces</button>}
+        </div>
+        {user && <nav className="navbar" aria-label="Paper views">
+          <button aria-pressed={view === 'discover'} onClick={() => setView('discover')}>Find papers</button>
+          <button aria-pressed={view === 'library'} onClick={() => setView('library')}>Saved papers</button>
+        </nav>}
         {user && <div className="account">
           <span>{user.display_name || user.email}</span>
           <button disabled={busy} onClick={() => void run(async () => {
@@ -152,60 +206,95 @@ function App() {
           })}>Sign out</button>
         </div>}
       </header>
-      {error && <p className="error" role="alert">{error}</p>}
-      {busy && <p role="status">Working…</p>}
+
       {!user ? (
-        <section className="panel auth" aria-labelledby="auth-heading">
-          <h2 id="auth-heading">{register ? 'Create an account' : 'Sign in'}</h2>
+        <main className="auth">
+          <h1>{register ? 'Create an account' : 'Sign in'}</h1>
+          {error && <p className="error" role="alert">{error}</p>}
+          {busy && <p role="status">Working…</p>}
           <form onSubmit={authenticate}>
-            <label>Email<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
+            <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
             <label>Password<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={12} maxLength={256} required /></label>
-            <button disabled={busy}>{register ? 'Create account' : 'Sign in'}</button>
+            <button className="primary" disabled={busy}>{register ? 'Create account' : 'Sign in'}</button>
           </form>
-          <button className="secondary" disabled={busy} onClick={() => { setError(''); setRegister(!register); }}>
+          <button className="text-button" disabled={busy} onClick={() => { setError(''); setRegister(!register); }}>
             {register ? 'Use an existing account' : 'Create an account'}
           </button>
-        </section>
+        </main>
       ) : (
-        <div className="dashboard">
-          <section className="panel" aria-labelledby="workspace-heading">
+        <div className="workspace-layout">
+          <aside id="workspace-sidebar" className={sidebarOpen ? 'workspace-panel is-open' : 'workspace-panel'} aria-labelledby="workspace-heading">
             <h2 id="workspace-heading">Workspaces</h2>
-            <form onSubmit={createWorkspace}>
-              <label>Workspace name<input name="name" maxLength={120} required /></label>
+            {options.length > 0 ? <ul className="workspace-list">
+              {options.map(workspace => <li key={workspace.id}>
+                <button aria-pressed={library?.workspace.id === workspace.id} disabled={busy}
+                  onClick={() => void run(async () => {
+                    await loadLibrary(workspace);
+                    setSidebarOpen(false);
+                  })}>{workspace.name}</button>
+              </li>)}
+            </ul> : <p>No workspaces yet.</p>}
+            {workspaceCursor && <button className="text-button" disabled={busy}
+              onClick={() => void run(() => loadWorkspaces(workspaceCursor))}>More workspaces</button>}
+            <form className="workspace-form" onSubmit={createWorkspace}>
+              <label>New workspace<input name="name" maxLength={120} required /></label>
               <button disabled={busy}>Create workspace</button>
             </form>
-            {workspaces.length > 0 && <ul>{workspaces.map(workspace => <li key={workspace.id}>{workspace.name}</li>)}</ul>}
-            {workspaceCursor && <button className="secondary" disabled={busy} onClick={() => void run(() => loadWorkspaces(workspaceCursor))}>More workspaces</button>}
-            <button className="secondary" disabled={busy} onClick={() => void run(() => loadWorkspaces())}>Refresh workspaces</button>
-          </section>
-          <section className="panel" aria-labelledby="search-heading">
-            <h2 id="search-heading">Find papers</h2>
-            <form onSubmit={event => {
-              event.preventDefault();
-              const phrase = String(new FormData(event.currentTarget).get('query')).trim();
-              if (phrase) search(phrase);
-            }}>
-              <label>Search arXiv<input name="query" maxLength={200} required /></label>
-              <button disabled={busy}>Search</button>
-            </form>
-            {results && (
-              <>
-                <p className="result-summary">Results for “{query}”</p>
-                {results.records.length ? (
-                  <ul className="papers">{results.records.map(paper => (
-                    <li key={paper.identifier}>
-                      <a href={paper.url} target="_blank" rel="noreferrer">{paper.title}</a>
-                      <span>{[paper.authors.join(', '), paper.year].filter(Boolean).join(' · ')}</span>
-                    </li>
-                  ))}</ul>
-                ) : <p>No papers found on this page.</p>}
-                {results.next_cursor !== null && <button className="secondary" disabled={busy} onClick={() => search(query, results.next_cursor ?? 0)}>More results</button>}
-              </>
+          </aside>
+
+          <main className="papers-panel">
+            {library && <p className="workspace-context">{library.workspace.name}</p>}
+            {error && <p className="error" role="alert">{error}</p>}
+            {busy && <p role="status">Working…</p>}
+            {view === 'discover' ? (
+              <section aria-label="Find papers">
+                <h1>Find papers</h1>
+                <form className="inline-form" onSubmit={event => {
+                  event.preventDefault();
+                  const phrase = String(new FormData(event.currentTarget).get('query')).trim();
+                  if (phrase) search(phrase);
+                }}>
+                  <label>Search arXiv<input name="query" defaultValue={query} maxLength={200} required /></label>
+                  <button className="primary" disabled={busy}>Search</button>
+                </form>
+                {results && <>
+                  <h2>Results for “{query}”</h2>
+                  {!library && results.records.length > 0 && <p>Choose or create a workspace to save papers.</p>}
+                  {results.records.length ? <ul className="paper-list">{results.records.map(paper => {
+                    const saved = library?.papers.some(item => item.identifier === paper.identifier);
+                    return <li key={paper.identifier}>
+                      <PaperDetails paper={paper} />
+                      {library && <button disabled={busy || saved}
+                        onClick={() => void run(() => saveToLibrary(library.workspace, paper))}>
+                        {saved ? 'Saved' : 'Save to library'}
+                      </button>}
+                    </li>;
+                  })}</ul> : <p>No papers found.</p>}
+                  {results.next_cursor !== null && <button disabled={busy}
+                    onClick={() => search(query, results.next_cursor ?? 0)}>More results</button>}
+                </>}
+              </section>
+            ) : (
+              <section aria-label="Saved papers">
+                <h1>Saved papers</h1>
+                {library?.papers.length ? <ul className="paper-list">{library.papers.map(paper => (
+                  <li key={paper.identifier}>
+                    <PaperDetails paper={paper} />
+                    <button disabled={busy} onClick={() => void run(async () => {
+                      const params = new URLSearchParams({ identifier: paper.identifier });
+                      await request(libraryPath(library.workspace) + '?' + params, write('DELETE'));
+                      await loadLibrary(library.workspace);
+                    })}>Remove</button>
+                  </li>
+                ))}</ul> : <p>{library ? 'No saved papers yet.' : 'Choose a workspace to see its saved papers.'}</p>}
+                {library?.cursor && <button disabled={busy}
+                  onClick={() => void run(() => loadLibrary(library.workspace, library.cursor ?? undefined))}>More saved papers</button>}
+              </section>
             )}
-          </section>
+          </main>
         </div>
       )}
-    </main>
+    </div>
   );
 }
 

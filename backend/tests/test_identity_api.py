@@ -266,3 +266,26 @@ def test_discovery_requires_login_and_returns_provider_metadata(clients, monkeyp
         response = api.get(path, params={'query': 'attention'})
         assert response.status_code == 200
         assert response.json()['records'][0]['identifier'] == '1706.03762'
+
+
+def test_workspace_library_is_scoped_paginated_and_idempotent(clients):
+    owner, outsider, _ = clients
+    login(owner, 'library-owner@example.test')
+    login(outsider, 'library-outsider@example.test')
+    workspace = owner.post('/api/v1/workspaces', json={'name': 'Library'}, headers=csrf(owner))
+    assert workspace.status_code == 201
+    path = '/api/v1/workspaces/' + workspace.json()['id'] + '/library'
+    paper = {'identifier': 'hep-th/9901001v2', 'title': 'Example', 'authors': ['Author']}
+    assert outsider.get(path).status_code == 404
+    assert outsider.put(path, json=paper, headers=csrf(outsider)).status_code == 404
+    assert owner.put(path, json=paper, headers=ORIGIN).status_code == 403
+    assert owner.put(path, json={**paper, 'identifier': 'https://example.com'}, headers=csrf(owner)).status_code == 422
+    assert owner.put(path, json=paper, headers=csrf(owner)).status_code == 204
+    assert owner.put(path, json=paper, headers=csrf(owner)).status_code == 204
+    assert owner.put(path, json={**paper, 'identifier': '1706.03762'}, headers=csrf(owner)).status_code == 204
+    first = owner.get(path, params={'limit': 1})
+    second = owner.get(path, params={'after': first.headers['X-Next-Cursor']})
+    assert first.json()[0]['identifier'] == '1706.03762'
+    assert [row['url'] for row in second.json()] == ['https://arxiv.org/abs/hep-th/9901001']
+    assert owner.delete(path, params={'identifier': paper['identifier']}, headers=csrf(owner)).status_code == 204
+    assert [row['identifier'] for row in owner.get(path).json()] == ['1706.03762']

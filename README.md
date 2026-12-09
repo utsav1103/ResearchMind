@@ -1,6 +1,6 @@
 # ResearchMind-AI
 
-Phase 3 is in progress. The React frontend supports account registration, sign-in, workspace creation and listing, and arXiv metadata search. See [project status](PROJECT_STATUS.md) for progress.
+Phase 3 is in progress. The React frontend supports account registration, sign-in, workspace creation and listing, arXiv metadata search, and workspace libraries. See [project status](PROJECT_STATUS.md) for progress.
 
 ## Local setup on Windows
 
@@ -51,7 +51,7 @@ npm run dev
 
 Open [the frontend](http://localhost:5173), register and sign in, create a workspace, and search arXiv. The [API status endpoint](http://127.0.0.1:8000/api/v1/status) reports phase `3`. The [readiness endpoint](http://127.0.0.1:8000/health/ready) returns HTTP 503 if the database is unavailable or uninitialized.
 
-After login, call `GET /api/v1/discovery/search?query=attention&limit=10` with the session cookie. The API returns arXiv metadata and a cursor when another page is available. PDF import, uploads, background ingestion, and AI generation are pending.
+Select a workspace, search arXiv, then choose **Save to library** on a result. The library preserves the paper metadata across sessions. PDF import, uploads, background ingestion, and AI generation are pending.
 
 ## Checks
 

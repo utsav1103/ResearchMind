@@ -37,7 +37,7 @@ def test_chunk_tenant_and_page_constraints():
 
 
 def test_schema_inventory():
-    assert len(Base.metadata.tables) == 28
+    assert len(Base.metadata.tables) == 29
 
 
 def test_new_metadata_bounds():
