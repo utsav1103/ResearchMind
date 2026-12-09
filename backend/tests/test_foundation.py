@@ -16,7 +16,8 @@ def test_readiness_fails_closed():
 
 
 def test_status_is_honest():
-    assert client.get('/api/v1/status').json()['status'] == 'incomplete'
+    data = client.get('/api/v1/status').json()
+    assert data['status'] == 'incomplete' and data['phase'] == '3'
 
 
 def test_request_ids_and_headers():
