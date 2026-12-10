@@ -18,7 +18,7 @@ from app.db.research_schema import (
 from app.discovery.documents import document_storage
 from app.discovery.providers import external_link
 from app.research.evidence import Answer
-from app.research.models import ModelUnavailable, cloud_enabled
+from app.research.models import ModelUnavailable
 from app.research.reports import bibtex_field, markdown, pdf_report
 from app.research.workflow import ResearchInput, run_research, valid_sources
 from app.security.authorization import document_allowed
@@ -36,12 +36,6 @@ class JobStatus(BaseModel):
     attempts: int
 
 
-@router.get('/research/settings')
-def settings(workspace_id: UUID, actor: Identity, db: DB) -> dict[str, bool]:
-    authorized(db, actor[0], workspace_id)
-    return {'gemini_configured': cloud_enabled()}
-
-
 @router.post('/research/answer')
 def answer(workspace_id: UUID, body: ResearchInput, actor: Mutation, db: DB, request: Request) -> Answer:
     authorized(db, actor[0], workspace_id)
@@ -51,7 +45,7 @@ def answer(workspace_id: UUID, body: ResearchInput, actor: Mutation, db: DB, req
     try:
         return run_research(db, workspace_id, user_id, body)
     except ModelUnavailable:
-        raise HTTPException(502, 'The configured generation model is unavailable') from None
+        raise HTTPException(502, 'The Gemini generation model is unavailable') from None
 
 
 @router.post('/research/jobs', status_code=201)

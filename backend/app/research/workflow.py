@@ -27,7 +27,8 @@ class ResearchInput(BaseModel):
     question: str = Field(min_length=2, max_length=1200)
     mode: str = Field(default='answer', pattern='^(answer|summary|comparison)$')
     documents: list[UUID] = Field(default_factory=list, max_length=4)
-    allow_cloud: bool = False
+    # Accept payloads saved before Gemini became the only generation provider.
+    allow_cloud: bool = Field(default=False, exclude=True)
     previous_question: str = Field(default='', max_length=1200)
 
     @model_validator(mode='after')
@@ -86,7 +87,7 @@ def run_research(
         objective = spec.question
         if spec.previous_question and spec.mode == 'answer':
             objective = f'Previous question: {spec.previous_question}\nCurrent question: {objective}'
-        return {'generated': generate(objective, spec.mode, evidence, spec.allow_cloud)
+        return {'generated': generate(objective, spec.mode, evidence)
                 if evidence else ModelAnswer(claims=[])}
 
     def validate(state: State) -> dict[str, object]:

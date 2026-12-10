@@ -437,9 +437,8 @@ def test_research_answers_jobs_and_exports(clients, monkeypatch):
     assert owner.request('DELETE', label_path, json=label, headers=headers).status_code == 204
     assert owner.get(label_path).json() == []
 
-    def generate(objective, mode, evidence, allow_cloud):
+    def generate(objective, mode, evidence):
         assert objective == question['question']
-        assert allow_cloud is True
         assert evidence[0].page == 2
         return ModelAnswer(claims=[
             Claim(text='The model reported 92% accuracy.', source=1, quote='The model reported 92% accuracy'),

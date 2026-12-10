@@ -37,7 +37,6 @@ export function Research({ workspace }: { workspace: string }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [mode, setMode] = useState<Mode>('answer');
   const [selected, setSelected] = useState<string[]>([]);
-  const [cloud, setCloud] = useState(false);
   const [turns, setTurns] = useState<{ question: string; mode: Mode; answer: Answer }[]>([]);
   const [report, setReport] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,14 +45,10 @@ export function Research({ workspace }: { workspace: string }) {
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    Promise.all([request(base + '/documents?limit=100', options), request(path + '/settings', options)])
-      .then(async ([documentResponse, settings]) => {
-        const rows: Document[] = await documentResponse.json();
-        const config = await settings.json();
-        if (!controller.signal.aborted) {
-          setDocuments(rows.filter(row => row.state === 'succeeded'));
-          setCloud(config.gemini_configured);
-        }
+    request(base + '/documents?limit=100', options)
+      .then(async response => {
+        const rows: Document[] = await response.json();
+        if (!controller.signal.aborted) setDocuments(rows.filter(row => row.state === 'succeeded'));
       }).catch(failure => { if (!controller.signal.aborted) setError(String(failure.message)); });
 
     let timer: ReturnType<typeof setTimeout>;
@@ -89,7 +84,7 @@ export function Research({ workspace }: { workspace: string }) {
     const question = String(form.get('question') ?? '').trim();
     const queued = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'job';
     const spec = {
-      question, mode, documents: selected, allow_cloud: form.get('cloud') === 'on',
+      question, mode, documents: selected,
       previous_question: form.get('follow-up') === 'on' ? turns.at(-1)?.question ?? '' : '',
     };
     void perform(async () => {
@@ -129,8 +124,7 @@ export function Research({ workspace }: { workspace: string }) {
       </fieldset>
       {mode === 'answer' && turns.length > 0 && <label className="check">
         <input type="checkbox" name="follow-up" />Use the previous question as context</label>}
-      {cloud && <label className="check"><input type="checkbox" name="cloud" />
-        Send the question and retrieved excerpts to Gemini for this request</label>}
+      <p>Research sends your question and retrieved excerpts to Gemini.</p>
       <div className="research-actions">
         <button className="primary" name="action" value="answer" disabled={busy}>Run research</button>
         <button name="action" value="job" disabled={busy}>Prepare report job</button>

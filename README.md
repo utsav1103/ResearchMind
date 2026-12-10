@@ -77,7 +77,7 @@ From `backend`, run `uv run --locked pytest -q`, `uv run --locked ruff check .`,
 
 Once a PDF shows **Text ready**, open **Research**. Ask a question across the workspace, select one document for a summary, or select two to four for a comparison. The answer links to the PDF and page behind every retained claim. Use **Prepare report job → Approve** for a persisted background report, then download Markdown or PDF. The library exports BibTeX and supports document tags and collections.
 
-The default generation path uses Ollama and the local `qwen3:4b` model. With a Gemini key in `backend/.env`, the research form also offers an opt-in checkbox for sending the question and retrieved excerpts to Gemini. The model is configurable with `RESEARCHMIND_GEMINI_MODEL`. Configure an API key for OpenAlex or Semantic Scholar when the provider requires one.
+Set `GEMINI_API_KEY` in `backend/.env` to enable research generation. Research sends the question and retrieved excerpts to `gemini-3.5-flash-lite`. Configure an API key for OpenAlex or Semantic Scholar when the provider requires one.
 
 Run the research worker in a separate PowerShell window from `backend`:
 
