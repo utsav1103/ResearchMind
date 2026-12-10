@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { request, write } from './api';
+import { Icon } from './icons';
 
 type Document = { id: string; title: string; state: string | null };
 type Source = { id: string; document_id: string; title: string; page: number };
@@ -126,8 +127,8 @@ export function Research({ workspace }: { workspace: string }) {
         <input type="checkbox" name="follow-up" />Use the previous question as context</label>}
       <p>Research sends your question and retrieved excerpts to Gemini.</p>
       <div className="research-actions">
-        <button className="primary" name="action" value="answer" disabled={busy}>Run research</button>
-        <button name="action" value="job" disabled={busy}>Prepare report job</button>
+        <button className="primary" name="action" value="answer" disabled={busy}><Icon name="research" />Run research</button>
+        <button className="accent" name="action" value="job" disabled={busy}><Icon name="plus" />Prepare report job</button>
       </div>
     </form>
     {turns.map((turn, index) => <article key={index}><h2>{turn.question}</h2>

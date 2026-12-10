@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiError, request, write } from './api';
 import { Research } from './research';
+import { Icon } from './icons';
 import './style.css';
 
 type User = { email: string; display_name: string };
@@ -14,9 +15,17 @@ type Filters = { provider: string; author: string; year: string };
 function PaperDetails({ paper }: { paper: Paper }) {
   const authors = paper.authors.slice(0, 4);
   const byline = authors.join(', ') + (authors.length < paper.authors.length ? ' et al.' : '');
-  return <div>
-    <a href={paper.url} target="_blank" rel="noreferrer">{paper.title}</a>
-    <p>{[byline, paper.year, paper.provider.replace('_', ' ')].filter(Boolean).join(' · ')}</p>
+  const providers: Record<string, string> = { arxiv: 'arXiv', openalex: 'OpenAlex', semantic_scholar: 'Semantic Scholar' };
+  return <div className="paper-details">
+    <span className="paper-icon"><Icon name="document" /></span>
+    <div className="paper-info">
+      <div className="paper-meta">
+        <span>{providers[paper.provider] ?? paper.provider}</span>
+        {paper.year && <span>{paper.year}</span>}
+      </div>
+      <a href={paper.url} target="_blank" rel="noreferrer">{paper.title} <Icon name="external" /></a>
+      {byline && <p>{byline}</p>}
+    </div>
   </div>;
 }
 
@@ -114,7 +123,7 @@ function WorkspaceDocuments({ path, revision, busy, upload }: {
       if (file instanceof File && file.name) upload(file);
     }}>
       <label>Choose PDF<input name="pdf" type="file" accept=".pdf,application/pdf" required /></label>
-      <button disabled={busy}>Upload PDF</button>
+      <button className="primary" disabled={busy}><Icon name="upload" />Upload PDF</button>
     </form>
     <form className="inline-form" onSubmit={event => {
       event.preventDefault();
@@ -296,26 +305,30 @@ function App() {
     <div className={user ? 'site signed-in' : 'site signed-out'}>
       <header className="topbar">
         <div className="topbar-brand">
-          <span>ResearchMind AI</span>
+          <span className="brand-mark"><Icon name="brand" /></span>
+          <span className="brand-name">ResearchMind AI</span>
           {user && <button className="sidebar-toggle" type="button" aria-controls="workspace-sidebar"
-            aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(open => !open)}>Workspaces</button>}
+            aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(open => !open)}>
+            <Icon name="folder" /><span>Workspaces</span>
+          </button>}
         </div>
         {user && <nav className="navbar" aria-label="Paper views">
-          <button aria-pressed={view === 'discover'} onClick={() => setView('discover')}>Find papers</button>
-          <button aria-pressed={view === 'library'} onClick={() => setView('library')}>Saved papers</button>
-          <button aria-pressed={view === 'research'} onClick={() => setView('research')}>Research</button>
+          <button aria-pressed={view === 'discover'} onClick={() => setView('discover')}><Icon name="search" />Find papers</button>
+          <button aria-pressed={view === 'library'} onClick={() => setView('library')}><Icon name="bookmark" />Saved papers</button>
+          <button aria-pressed={view === 'research'} onClick={() => setView('research')}><Icon name="research" />Research</button>
         </nav>}
         {user && <div className="account">
           <span>{user.display_name || user.email}</span>
           <button disabled={busy} onClick={() => void run(async () => {
             await request('/auth/logout', write('POST'));
             clearSession();
-          })}>Sign out</button>
+          })}><Icon name="logout" />Sign out</button>
         </div>}
       </header>
 
       {!user ? (
         <main className="auth">
+          <span className="auth-mark"><Icon name="brand" /></span>
           <h1>{register ? 'Create an account' : 'Sign in'}</h1>
           {error && <p className="error" role="alert">{error}</p>}
           {busy && <p role="status">Working…</p>}
@@ -331,32 +344,31 @@ function App() {
       ) : (
         <div className="workspace-layout">
           <aside id="workspace-sidebar" className={sidebarOpen ? 'workspace-panel is-open' : 'workspace-panel'} aria-labelledby="workspace-heading">
-            <h2 id="workspace-heading">Workspaces</h2>
+            <h2 id="workspace-heading"><Icon name="folder" />Workspaces</h2>
             {options.length > 0 ? <ul className="workspace-list">
               {options.map(workspace => <li key={workspace.id}>
                 <button aria-pressed={library?.workspace.id === workspace.id} disabled={busy}
                   onClick={() => void run(async () => {
                     await loadLibrary(workspace);
                     setSidebarOpen(false);
-                  })}>{workspace.name}</button>
+                  })}><Icon name="folder" /><span>{workspace.name}</span></button>
               </li>)}
             </ul> : <p>No workspaces yet.</p>}
             {workspaceCursor && <button className="text-button" disabled={busy}
               onClick={() => void run(() => loadWorkspaces(workspaceCursor))}>More workspaces</button>}
             <form className="workspace-form" onSubmit={createWorkspace}>
               <label>New workspace<input name="name" maxLength={120} required /></label>
-              <button disabled={busy}>Create workspace</button>
+              <button className="accent" disabled={busy}><Icon name="plus" />Create workspace</button>
             </form>
           </aside>
 
           <main className="papers-panel">
-            {library && <p className="workspace-context">{library.workspace.name}</p>}
+            {library && <p className="workspace-context"><Icon name="folder" />{library.workspace.name}</p>}
             {error && <p className="error" role="alert">{error}</p>}
             {busy && <p role="status">Working…</p>}
             {view === 'discover' ? (
               <section aria-label="Find papers">
-                <h1>Find papers</h1>
-                <form className="inline-form" onSubmit={event => {
+                <form className="search-form" onSubmit={event => {
                   event.preventDefault();
                   const fields = new FormData(event.currentTarget);
                   const phrase = String(fields.get('query')).trim();
@@ -366,25 +378,29 @@ function App() {
                     year: String(fields.get('year')).trim(),
                   });
                 }}>
-                  <label>Search papers<input name="query" defaultValue={query} maxLength={200} required /></label>
+                  <div className="search-intro">
+                    <span className="search-mark"><Icon name="search" /></span>
+                    <h1>Find papers</h1>
+                  </div>
+                  <label className="search-query">Search papers<input name="query" defaultValue={query} placeholder="Keywords, topics, or a paper title" maxLength={200} required /></label>
                   <label>Provider<select name="provider" defaultValue={filters.provider}>
                     <option value="arxiv">arXiv</option><option value="openalex">OpenAlex</option>
                     <option value="semantic_scholar">Semantic Scholar</option>
                   </select></label>
                   <label>Author<input name="author" defaultValue={filters.author} maxLength={100} /></label>
                   <label>Year<input name="year" type="number" defaultValue={filters.year} min={1000} max={9999} /></label>
-                  <button className="primary" disabled={busy}>Search</button>
+                  <button className="primary" disabled={busy}><Icon name="search" />Search</button>
                 </form>
                 {results && <>
-                  <h2>Results for “{query}”</h2>
+                  <h2 className="results-heading">Results for “{query}”</h2>
                   {!library && results.records.length > 0 && <p>Choose or create a workspace to save papers.</p>}
-                  {results.records.length ? <ul className="paper-list">{results.records.map(paper => {
+                  {results.records.length ? <ul className="paper-list publication-list">{results.records.map(paper => {
                     const saved = library?.papers.some(item => item.identifier === paper.identifier);
                     return <li key={paper.identifier}>
                       <PaperDetails paper={paper} />
-                      {library && <button disabled={busy || saved}
+                      {library && <button className="accent" disabled={busy || saved}
                         onClick={() => void run(() => saveToLibrary(library.workspace, paper))}>
-                        {saved ? 'Saved' : 'Save to library'}
+                        <Icon name={saved ? 'check' : 'bookmark'} />{saved ? 'Saved' : 'Save to library'}
                       </button>}
                     </li>;
                   })}</ul> : <p>No papers found.</p>}
@@ -398,17 +414,17 @@ function App() {
             ) : (
               <section aria-label="Saved papers">
                 <h1>Saved papers</h1>
-                {library && <a href={'/api/v1/workspaces/' + library.workspace.id + '/research/bibliography'}>Download BibTeX</a>}
-                {library?.papers.length ? <ul className="paper-list">{library.papers.map(paper => (
+                {library && <a className="action-link" href={'/api/v1/workspaces/' + library.workspace.id + '/research/bibliography'}><Icon name="download" />Download BibTeX</a>}
+                {library?.papers.length ? <ul className="paper-list publication-list">{library.papers.map(paper => (
                   <li key={paper.identifier}>
                     <PaperDetails paper={paper} />
-                    <div>
+                    <div className="paper-actions">
                     {paper.provider === 'arxiv' && <button disabled={busy} onClick={() => void run(async () => {
                       const params = new URLSearchParams({ identifier: paper.identifier });
                       await request(documentsPath(library.workspace) + '/import?' + params, write('POST'));
                       setDocumentRevision(value => value + 1);
-                    })}>Import PDF</button>}
-                    <button disabled={busy} onClick={() => void run(async () => {
+                    })}><Icon name="download" />Import PDF</button>}
+                    <button className="danger" disabled={busy} onClick={() => void run(async () => {
                       const params = new URLSearchParams({ identifier: paper.identifier });
                       await request(libraryPath(library.workspace) + '?' + params, write('DELETE'));
                       await loadLibrary(library.workspace);
