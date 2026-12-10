@@ -7,8 +7,12 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
-from typing import BinaryIO
+from typing import Protocol
 from uuid import UUID
+
+
+class BinaryReader(Protocol):
+    def read(self, size: int, /) -> bytes: ...
 
 
 class LocalStorage:
@@ -27,7 +31,7 @@ class LocalStorage:
             raise ValueError('Symlink storage path rejected')
         return path
 
-    def put(self, workspace: UUID, document: UUID, source: BinaryIO) -> Path:
+    def put(self, workspace: UUID, document: UUID, source: BinaryReader) -> Path:
         target = self.path(workspace, document)
         target.parent.mkdir(mode=0o700, exist_ok=True)
         fd, name = tempfile.mkstemp(dir=target.parent)

@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryFile
 from time import monotonic
-from typing import Annotated, BinaryIO
+from typing import Annotated, Protocol
 from uuid import UUID
 
 import httpx
@@ -20,10 +20,14 @@ from app.discovery.library import arxiv_identifier
 from app.research.labels import label_tables
 from app.security.authorization import document_allowed
 from app.security.routes import DB, Identity, Mutation, authorized
-from app.services.storage import LocalStorage
+from app.services.storage import BinaryReader, LocalStorage
 
 router = APIRouter(prefix='/api/v1/workspaces/{workspace_id}/documents')
 MAX_PDF_BYTES = 50 * 1024 * 1024
+
+
+class SeekableBinaryReader(BinaryReader, Protocol):
+    def seek(self, offset: int, /) -> int: ...
 
 
 class DocumentStatus(BaseModel):
@@ -39,7 +43,7 @@ def document_storage() -> LocalStorage:
 
 
 def queue_pdf(
-    db: DB, workspace_id: UUID, actor: Mutation, source: BinaryIO, title: str, size: int, digest: str,
+    db: DB, workspace_id: UUID, actor: Mutation, source: SeekableBinaryReader, title: str, size: int, digest: str,
 ) -> DocumentStatus:
     if not source.read(8).startswith(b'%PDF-'):
         raise HTTPException(422, 'A PDF file is required')
