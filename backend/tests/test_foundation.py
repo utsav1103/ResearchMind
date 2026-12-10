@@ -35,7 +35,7 @@ def test_readiness_checks_initialized_database(monkeypatch):
 
 def test_status_is_honest():
     data = client.get('/api/v1/status').json()
-    assert data['status'] == 'incomplete' and data['phase'] == '3'
+    assert data['status'] == 'incomplete' and data['phase'] == 'research'
 
 
 def test_request_ids_and_headers():

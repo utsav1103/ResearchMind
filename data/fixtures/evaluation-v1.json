@@ -1,0 +1,17 @@
+{
+  "provenance": "Original synthetic excerpts. No real paper or model result is represented.",
+  "passages": [
+    {"id": 1, "title": "Solar power", "text": "The solar array produced electricity by converting sunlight through photovoltaic cells."},
+    {"id": 2, "title": "Wind power", "text": "The wind turbine generated electricity using the kinetic energy of moving air."},
+    {"id": 3, "title": "Water quality", "text": "The experiment measured nitrate concentration using a colorimetric assay."},
+    {"id": 4, "title": "Battery storage", "text": "The battery retained 92% of its initial capacity after 100 cycles."},
+    {"id": 5, "title": "Battery life", "text": "The battery testing recorded a decline in storage capacity during overnight charging."}
+  ],
+  "queries": [
+    {"text": "Which equipment uses moving air?", "relevant": [2]},
+    {"text": "What method measured nitrate concentration?", "relevant": [3]},
+    {"text": "How much capacity was retained after 100 cycles?", "relevant": [4]},
+    {"text": "Which studies discuss electricity generation?", "relevant": [1, 2]},
+    {"text": "What antibiotics treated pneumonia?", "relevant": []}
+  ]
+}

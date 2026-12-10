@@ -4,10 +4,17 @@ Future vector/cache/job adapters must be supplied before enabling ingestion.
 from collections.abc import Callable
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Document, OutboxEvent, User, Workspace
+from app.db.research_schema import (
+    chunks,
+    claim_evidence,
+    evidence_claims,
+    report_revisions,
+    reports,
+)
 from app.services.storage import LocalStorage
 
 
@@ -61,6 +68,13 @@ def process_document(db: Session, workspace_id: UUID, document_id: UUID, storage
     purge_document(workspace_id, document_id)
     storage.delete(workspace_id, document_id)
     if doc is not None:
+        affected = select(report_revisions.c.report_id).join(
+            evidence_claims, evidence_claims.c.report_revision_id == report_revisions.c.id,
+        ).join(claim_evidence, claim_evidence.c.claim_id == evidence_claims.c.id).join(
+            chunks, chunks.c.id == claim_evidence.c.chunk_id,
+        ).where(report_revisions.c.workspace_id == workspace_id, chunks.c.workspace_id == workspace_id,
+                chunks.c.document_id == document_id)
+        db.execute(delete(reports).where(reports.c.workspace_id == workspace_id, reports.c.id.in_(affected)))
         db.delete(doc)
     db.delete(event)
     db.flush()

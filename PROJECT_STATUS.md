@@ -72,3 +72,24 @@ and document status are implemented. A separate PostgreSQL-backed worker
 extracts page-aware text and stores it in chunks. PDFs use private local
 storage. OCR, hosted blob storage, additional discovery providers, embeddings,
 retrieval, and Gemini generation remain pending.
+
+## Research workflow checkpoint
+
+Added scoped lexical retrieval and optional Qdrant/BGE-M3 hybrid retrieval,
+Gemini opt-in and native Ollama generation, citation checks, summaries,
+comparisons, approval-based LangGraph jobs, and Markdown/PDF/BibTeX exports.
+Added PDF evidence links, document labels and collections, OpenAlex and Semantic
+Scholar adapters, and local Compose configuration. Background research and
+cleanup use the existing PostgreSQL queues.
+
+Remaining acceptance includes live provider and Compose smoke tests, production
+deployment, and a representative dense-versus-hybrid benchmark. Quote and
+numeric checks do not establish semantic entailment. OCR, full table/equation
+provenance, cross-encoder reranking, and automatic web discovery inside a
+research job remain outside this checkpoint.
+
+Verification on Python 3.12: 57 tests passed with zero skips on disposable
+PostgreSQL, including the migration round trip. The frontend production build,
+Ruff, mypy, and a separate live PostgreSQL research/report smoke test passed.
+Provider HTTP behavior was tested with mocks. Compose YAML was parsed and checked
+for the shared PDF volume. Docker execution and live credentials were unavailable.

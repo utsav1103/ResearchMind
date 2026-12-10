@@ -390,3 +390,119 @@ def test_import_pdf_requires_saved_arxiv_record(clients, tmp_path, monkeypatch):
     assert response.status_code == 202
     assert response.json()['title'] == 'Saved paper'
     assert response.json()['state'] == 'queued'
+
+
+def test_research_answers_jobs_and_exports(clients, monkeypatch):
+    from io import BytesIO
+    from uuid import UUID
+
+    from pypdf import PdfReader
+    from sqlalchemy import insert
+
+    from app.db.models import Document
+    from app.db.research_schema import chunks
+    from app.research import workflow
+    from app.research.evidence import Claim, ModelAnswer
+    from app.research.jobs import process_research_job
+
+    owner, outsider, engine = clients
+    login(owner, 'research-owner@example.test')
+    login(outsider, 'research-outsider@example.test')
+    workspace = owner.post('/api/v1/workspaces', json={'name': 'Research'}, headers=csrf(owner)).json()
+    space = UUID(workspace['id'])
+    base = '/api/v1/workspaces/' + str(space) + '/research'
+    headers = csrf(owner)
+    question = {'question': 'What accuracy did the model report?', 'allow_cloud': True}
+    assert owner.post(base + '/answer', json=question, headers=headers).json()['abstained']
+    assert outsider.post(base + '/answer', json=question, headers=csrf(outsider)).status_code == 404
+
+    with Session(engine) as db, db.begin():
+        document = Document(workspace_id=space, title='Accuracy study', content_hash='a' * 64)
+        db.add(document)
+        db.flush()
+        document_id = document.id
+        db.execute(insert(chunks).values(
+            workspace_id=space, document_id=document_id, version=1, ordinal=0, page_start=2, page_end=2,
+            text='The model reported 92% accuracy on the test dataset.', content_hash='b' * 64,
+        ))
+
+    document_path = '/api/v1/workspaces/' + str(space) + '/documents'
+    label_path = document_path + '/' + str(document_id) + '/labels'
+    label = {'kind': 'tag', 'name': 'Accuracy'}
+    assert owner.put(label_path, json=label, headers=headers).status_code == 204
+    assert owner.get(label_path).json() == [label]
+    assert len(owner.get(document_path, params={'tag': 'Accuracy'}).json()) == 1
+    assert owner.get(document_path, params={'tag': 'Other'}).json() == []
+    assert outsider.get(label_path).status_code == 404
+    assert owner.request('DELETE', label_path, json=label, headers=headers).status_code == 204
+    assert owner.get(label_path).json() == []
+
+    def generate(objective, mode, evidence, allow_cloud):
+        assert objective == question['question']
+        assert allow_cloud is True
+        assert evidence[0].page == 2
+        return ModelAnswer(claims=[
+            Claim(text='The model reported 92% accuracy.', source=1, quote='The model reported 92% accuracy'),
+            Claim(text='The model reported 99% accuracy.', source=1, quote='The model reported 92% accuracy'),
+            Claim(text='The paper used a second dataset.', source=7, quote='The model reported 92% accuracy'),
+        ])
+
+    monkeypatch.setattr(workflow, 'generate', generate)
+    response = owner.post(base + '/answer', json=question, headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data['dropped_claims'] == 2
+    assert data['findings'][0]['source']['page'] == 2
+
+    first = owner.post(base + '/jobs', json=question, headers=headers).json()
+    assert first['state'] == 'awaiting_approval'
+    job = base + '/jobs/' + first['id']
+    assert process_research_job(engine) is False
+    assert owner.post(job + '/cancel', headers=headers).status_code == 204
+    assert owner.post(job + '/approve', headers=headers).status_code == 409
+    second = owner.post(base + '/jobs', json=question, headers=headers).json()
+    job = base + '/jobs/' + second['id']
+    assert outsider.post(job + '/approve', headers=csrf(outsider)).status_code == 404
+    assert owner.post(job + '/approve', headers=headers).status_code == 204
+    assert process_research_job(engine) is True
+    assert owner.get(job + '/report/json').json() == data
+    assert 'Accuracy study, page 2' in owner.get(job + '/report/md').text
+    pdf = owner.get(job + '/report/pdf')
+    assert pdf.status_code == 200
+    assert 'Accuracy study, page 2' in PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+    assert outsider.get(job + '/report/md').status_code == 404
+    with Session(engine) as db, db.begin():
+        db.execute(update(Document).where(Document.id == document_id).values(status='deleting'))
+    assert owner.get(job + '/report/md').status_code == 404
+
+
+def test_external_discovery_can_save_metadata(clients, monkeypatch):
+    from app.discovery import providers
+
+    owner, _, _ = clients
+    login(owner, 'openalex-owner@example.test')
+    workspace = owner.post('/api/v1/workspaces', json={'name': 'Discovery'}, headers=csrf(owner)).json()
+
+    def get(url, **kwargs):
+        assert url == 'https://api.openalex.org/works'
+        assert kwargs['params']['filter'] == 'publication_year:2021'
+        return httpx.Response(200, request=httpx.Request('GET', url), json={
+            'meta': {'count': 1},
+            'results': [{
+                'id': 'https://openalex.org/W123', 'title': 'Synthetic study', 'publication_year': 2021,
+                'authorships': [{'author': {'display_name': 'Synthetic Author'}}],
+            }],
+        })
+
+    monkeypatch.setattr(providers.httpx, 'get', get)
+    response = owner.get('/api/v1/discovery/search', params={
+        'query': 'synthetic', 'provider': 'openalex', 'year': 2021, 'author': 'Synthetic',
+    })
+    assert response.status_code == 200
+    result = response.json()['records'][0]
+    assert result['url'] == 'https://openalex.org/W123'
+    saved = {key: result[key] for key in ('identifier', 'title', 'authors', 'year', 'doi')}
+    target = '/api/v1/workspaces/' + workspace['id']
+    assert owner.put(target + '/library', json=saved, headers=csrf(owner)).status_code == 204
+    assert owner.get(target + '/library').json() == [result]
+    assert 'openalex.org/W123' in owner.get(target + '/research/bibliography').text

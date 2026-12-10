@@ -1,54 +1,64 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ApiError, request, write } from './api';
+import { Research } from './research';
 import './style.css';
 
 type User = { email: string; display_name: string };
 type Workspace = { id: string; name: string };
-type Paper = { identifier: string; title: string; authors: string[]; year: number | null; doi: string | null; url: string };
+type Paper = { provider: string; identifier: string; title: string; authors: string[]; year: number | null; doi: string | null; url: string };
 type Results = { records: Paper[]; next_cursor: number | null };
-type View = 'discover' | 'library';
+type View = 'discover' | 'library' | 'research';
+type Filters = { provider: string; author: string; year: string };
 
 function PaperDetails({ paper }: { paper: Paper }) {
   const authors = paper.authors.slice(0, 4);
   const byline = authors.join(', ') + (authors.length < paper.authors.length ? ' et al.' : '');
   return <div>
     <a href={paper.url} target="_blank" rel="noreferrer">{paper.title}</a>
-    <p>{[byline, paper.year].filter(Boolean).join(' · ')}</p>
+    <p>{[byline, paper.year, paper.provider.replace('_', ' ')].filter(Boolean).join(' · ')}</p>
   </div>;
 }
 
-class ApiError extends Error {
-  constructor(readonly status: number) {
-    super({
-      401: 'The session or credentials are invalid.',
-      403: 'The request was rejected. Check the configured frontend origin.',
-      408: 'The upload timed out. Try again.',
-      409: 'The requested change conflicts with an existing record.',
-      413: 'The PDF exceeds the 50 MB limit.',
-      415: 'Choose a PDF file.',
-      422: 'Check the submitted values and try again.',
-      429: 'Too many requests. Wait a moment and try again.',
-      502: 'arXiv is unavailable right now.',
-      503: 'The database is unavailable.',
-    }[status] ?? 'The request failed. Try again.');
-  }
-}
-
-async function request(path: string, options: RequestInit = {}) {
-  const response = await fetch('/api/v1' + path, options);
-  if (!response.ok) throw new ApiError(response.status);
-  return response;
-}
-
-function write(method: string, body?: object): RequestInit {
-  const token = document.cookie.split('; ').find(cookie => cookie.startsWith('rm_csrf='))?.slice('rm_csrf='.length);
-  const headers = new Headers();
-  if (body) headers.set('Content-Type', 'application/json');
-  if (token) headers.set('X-CSRF-Token', token);
-  return { method, headers, body: body ? JSON.stringify(body) : undefined };
-}
-
 type DocumentStatus = { id: string; title: string; state: string | null; progress: number | null };
+
+function DocumentLabels({ path }: { path: string }) {
+  const [labels, setLabels] = useState<{kind: string; name: string}[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function change(method: string, body?: object) {
+    setBusy(true);
+    setError('');
+    try {
+      if (method !== 'GET') await request(path, write(method, body));
+      setLabels(await (await request(path)).json());
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not update labels.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <details onToggle={event => { if (event.currentTarget.open) void change('GET'); }}>
+    <summary>Tags and collections</summary>
+    {error && <p className="error" role="alert">{error}</p>}
+    <ul>{labels.map(label => <li key={label.kind + ':' + label.name}>
+      {label.kind}: {label.name}
+      <button disabled={busy} onClick={() => void change('DELETE', label)}>Remove</button>
+    </li>)}</ul>
+    <form className="inline-form" onSubmit={event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      void change('PUT', { kind: form.get('kind'), name: form.get('name') });
+    }}>
+      <label>Label type<select name="kind"><option value="tag">Tag</option>
+        <option value="collection">Collection</option></select></label>
+      <label>Name<input name="name" required maxLength={120} /></label>
+      <button disabled={busy}>Add</button>
+    </form>
+  </details>;
+}
 
 function WorkspaceDocuments({ path, revision, busy, upload }: {
   path: string; revision: number; busy: boolean; upload: (file: File) => void;
@@ -56,6 +66,7 @@ function WorkspaceDocuments({ path, revision, busy, upload }: {
   const [documents, setDocuments] = useState<DocumentStatus[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [filter, setFilter] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
 
@@ -63,7 +74,7 @@ function WorkspaceDocuments({ path, revision, busy, upload }: {
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await request(path, { signal: controller.signal });
+        const response = await request(path + (filter ? '?' + filter : ''), { signal: controller.signal });
         const rows: DocumentStatus[] = await response.json();
         if (controller.signal.aborted) return;
         setDocuments(rows);
@@ -75,13 +86,15 @@ function WorkspaceDocuments({ path, revision, busy, upload }: {
     }
     void load();
     return () => controller.abort();
-  }, [path, revision, refresh]);
+  }, [path, revision, refresh, filter]);
 
   async function more() {
     if (!cursor) return;
     setLoadingMore(true);
     try {
-      const response = await request(path + '?' + new URLSearchParams({ after: cursor }));
+      const params = new URLSearchParams(filter);
+      params.set('after', cursor);
+      const response = await request(path + '?' + params);
       const rows: DocumentStatus[] = await response.json();
       setDocuments(previous => [...previous, ...rows]);
       setCursor(response.headers.get('X-Next-Cursor'));
@@ -103,11 +116,27 @@ function WorkspaceDocuments({ path, revision, busy, upload }: {
       <label>Choose PDF<input name="pdf" type="file" accept=".pdf,application/pdf" required /></label>
       <button disabled={busy}>Upload PDF</button>
     </form>
+    <form className="inline-form" onSubmit={event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const name = String(form.get('name')).trim();
+      setFilter(name ? new URLSearchParams({ [String(form.get('kind'))]: name }).toString() : '');
+    }}>
+      <label>Filter PDFs by<select name="kind"><option value="tag">Tag</option>
+        <option value="collection">Collection</option></select></label>
+      <label>Exact label<input name="name" maxLength={120} /></label>
+      <button disabled={busy || loadingMore}>Filter</button>
+      {filter && <button type="button" onClick={() => setFilter('')}>Clear filter</button>}
+    </form>
     <button disabled={busy || loadingMore} onClick={() => setRefresh(value => value + 1)}>Refresh ingestion status</button>
     {error && <p className="error" role="alert">{error}</p>}
     {documents.length > 0 && <ul className="paper-list">{documents.map(item => (
-      <li key={item.id}><span>{item.title}</span><span>{item.state === 'succeeded' ? 'Text ready'
-        : item.state === 'failed' ? 'Extraction failed' : item.state ?? 'No ingestion job'}</span></li>
+      <li key={item.id}><div>
+        <a href={'/api/v1' + path + '/' + item.id + '/pdf'} target="_blank" rel="noreferrer">{item.title}</a>
+        <p>{item.state === 'succeeded' ? 'Text ready'
+          : item.state === 'failed' ? 'Extraction failed' : item.state ?? 'No ingestion job'}</p>
+        <DocumentLabels path={path + '/' + item.id + '/labels'} />
+      </div></li>
     ))}</ul>}
     {cursor && <button disabled={busy || loadingMore} onClick={() => void more()}>More PDFs</button>}
   </section>;
@@ -122,6 +151,7 @@ function App() {
   const [workspaceCursor, setWorkspaceCursor] = useState<string | null>(null);
   const [library, setLibrary] = useState<{ workspace: Workspace; papers: Paper[]; cursor: string | null } | null>(null);
   const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState<Filters>({ provider: 'arxiv', author: '', year: '' });
   const [results, setResults] = useState<Results | null>(null);
   const [view, setView] = useState<View>('discover');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -239,13 +269,16 @@ function App() {
     });
   }
 
-  function search(phrase: string, cursor = 0) {
+  function search(phrase: string, cursor = 0, selected = filters) {
     void run(async () => {
       if (!cursor) {
         setQuery(phrase);
+        setFilters(selected);
         setResults(null);
       }
-      const params = new URLSearchParams({ query: phrase, cursor: String(cursor) });
+      const params = new URLSearchParams({ query: phrase, cursor: String(cursor), provider: selected.provider });
+      if (selected.author) params.set('author', selected.author);
+      if (selected.year) params.set('year', selected.year);
       const page: Results = await (await request('/discovery/search?' + params)).json();
       setResults(previous => {
         if (!cursor || !previous) return page;
@@ -270,6 +303,7 @@ function App() {
         {user && <nav className="navbar" aria-label="Paper views">
           <button aria-pressed={view === 'discover'} onClick={() => setView('discover')}>Find papers</button>
           <button aria-pressed={view === 'library'} onClick={() => setView('library')}>Saved papers</button>
+          <button aria-pressed={view === 'research'} onClick={() => setView('research')}>Research</button>
         </nav>}
         {user && <div className="account">
           <span>{user.display_name || user.email}</span>
@@ -324,10 +358,21 @@ function App() {
                 <h1>Find papers</h1>
                 <form className="inline-form" onSubmit={event => {
                   event.preventDefault();
-                  const phrase = String(new FormData(event.currentTarget).get('query')).trim();
-                  if (phrase) search(phrase);
+                  const fields = new FormData(event.currentTarget);
+                  const phrase = String(fields.get('query')).trim();
+                  if (phrase) search(phrase, 0, {
+                    provider: String(fields.get('provider')),
+                    author: String(fields.get('author')).trim(),
+                    year: String(fields.get('year')).trim(),
+                  });
                 }}>
-                  <label>Search arXiv<input name="query" defaultValue={query} maxLength={200} required /></label>
+                  <label>Search papers<input name="query" defaultValue={query} maxLength={200} required /></label>
+                  <label>Provider<select name="provider" defaultValue={filters.provider}>
+                    <option value="arxiv">arXiv</option><option value="openalex">OpenAlex</option>
+                    <option value="semantic_scholar">Semantic Scholar</option>
+                  </select></label>
+                  <label>Author<input name="author" defaultValue={filters.author} maxLength={100} /></label>
+                  <label>Year<input name="year" type="number" defaultValue={filters.year} min={1000} max={9999} /></label>
                   <button className="primary" disabled={busy}>Search</button>
                 </form>
                 {results && <>
@@ -347,18 +392,22 @@ function App() {
                     onClick={() => search(query, results.next_cursor ?? 0)}>More results</button>}
                 </>}
               </section>
+            ) : view === 'research' ? (
+              library ? <Research key={library.workspace.id} workspace={library.workspace.id} />
+                : <p>Choose a workspace to start research.</p>
             ) : (
               <section aria-label="Saved papers">
                 <h1>Saved papers</h1>
+                {library && <a href={'/api/v1/workspaces/' + library.workspace.id + '/research/bibliography'}>Download BibTeX</a>}
                 {library?.papers.length ? <ul className="paper-list">{library.papers.map(paper => (
                   <li key={paper.identifier}>
                     <PaperDetails paper={paper} />
                     <div>
-                    <button disabled={busy} onClick={() => void run(async () => {
+                    {paper.provider === 'arxiv' && <button disabled={busy} onClick={() => void run(async () => {
                       const params = new URLSearchParams({ identifier: paper.identifier });
                       await request(documentsPath(library.workspace) + '/import?' + params, write('POST'));
                       setDocumentRevision(value => value + 1);
-                    })}>Import PDF</button>
+                    })}>Import PDF</button>}
                     <button disabled={busy} onClick={() => void run(async () => {
                       const params = new URLSearchParams({ identifier: paper.identifier });
                       await request(libraryPath(library.workspace) + '?' + params, write('DELETE'));

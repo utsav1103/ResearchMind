@@ -52,3 +52,11 @@ This first adapter uses the [arXiv Atom API](https://info.arxiv.org/help/api/use
 - `POST /api/v1/workspaces/{id}/documents/import?identifier=...` downloads the PDF for an arXiv record already saved in that workspace. Writes require workspace edit permission and CSRF validation.
 - `GET /api/v1/workspaces/{id}/documents` lists accessible documents with their latest ingestion status. It supports `limit` and an `after` cursor returned in `X-Next-Cursor`.
 - Intake returns HTTP 202 with the document status. Identical bytes are deduplicated within a workspace. The separate ingestion worker persists page-aware text and marks the job as succeeded, retrying, or failed.
+
+### Research and reports
+
+- `POST /api/v1/workspaces/{id}/research/answer` accepts `question`, `mode` (`answer`, `summary`, `comparison`), up to four `documents`, and `allow_cloud`. Responses contain page-linked findings, quotes, and abstention.
+- `POST /api/v1/workspaces/{id}/research/jobs` stores a draft. Use `POST .../jobs/{job_id}/approve`, `cancel`, or `retry` to change its state. `GET .../jobs` reports the requesting member's jobs.
+- `GET .../jobs/{job_id}/report/{json|md|pdf}` returns the completed result when all its source chunks remain accessible. `GET .../research/bibliography` downloads the workspace's saved metadata as BibTeX.
+- `GET /api/v1/workspaces/{id}/documents/{document_id}/pdf` reads the private PDF with current document authorization. The labels endpoints at `.../documents/{document_id}/labels` support GET, PUT, and DELETE with `kind` (`tag` or `collection`) and `name` for writes.
+- `GET /api/v1/discovery/search` accepts `provider=arxiv|openalex|semantic_scholar`, `author`, and `year`. External metadata records link to their source; use the upload flow for PDFs obtained separately.

@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from app.db.models import Document, DocumentGrant
 from app.db.research_schema import ingestion_jobs, workspace_papers
 from app.discovery.library import arxiv_identifier
+from app.research.labels import label_tables
 from app.security.authorization import document_allowed
 from app.security.routes import DB, Identity, Mutation, authorized
 from app.services.storage import LocalStorage
@@ -73,6 +74,8 @@ def queue_pdf(
 def list_documents(
     workspace_id: UUID, actor: Identity, db: DB, response: Response,
     after: UUID | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    tag: Annotated[str | None, Query(max_length=120)] = None,
+    collection: Annotated[str | None, Query(max_length=120)] = None,
 ) -> list[DocumentStatus]:
     workspace = authorized(db, actor[0], workspace_id)
     jobs = ingestion_jobs
@@ -85,6 +88,12 @@ def list_documents(
     if workspace.owner_id != actor[0].id:
         query = query.join(DocumentGrant, (DocumentGrant.workspace_id == Document.workspace_id)
                            & (DocumentGrant.document_id == Document.id)).where(DocumentGrant.user_id == actor[0].id)
+    for kind, name in (('tag', tag), ('collection', collection)):
+        if name:
+            table, link, ref = label_tables(kind)
+            query = query.where(Document.id.in_(select(link.c.document_id).join(
+                table, (table.c.workspace_id == link.c.workspace_id) & (table.c.id == ref),
+            ).where(link.c.workspace_id == workspace_id, table.c.name == name)))
     if after is not None:
         query = query.where(Document.id > after)
     rows = db.execute(query.order_by(Document.id).limit(limit + 1)).mappings().all()

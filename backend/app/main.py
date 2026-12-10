@@ -15,6 +15,8 @@ from app.db.connection import engine
 from app.discovery.documents import router as documents_router
 from app.discovery.library import router as library_router
 from app.discovery.routes import router as discovery_router
+from app.research.labels import router as labels_router
+from app.research.routes import router as research_router
 from app.security.routes import router as identity_router
 
 settings = load_settings()
@@ -67,13 +69,15 @@ def ready() -> JSONResponse:
 
 @app.get("/api/v1/status")
 def status() -> dict[str, str]:
-    return {"version": "0.1.0", "phase": "3", "status": "incomplete"}
+    return {"version": "0.1.0", "phase": "research", "status": "incomplete"}
 
 
 app.include_router(identity_router)
 app.include_router(discovery_router)
 app.include_router(library_router)
 app.include_router(documents_router)
+app.include_router(research_router)
+app.include_router(labels_router)
 
 
 def error_response(request: Request, status: int, code: str, message: str, headers: Mapping[str, str] | None = None) -> JSONResponse:

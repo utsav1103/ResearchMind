@@ -118,3 +118,14 @@ button:disabled { opacity: .55; cursor: default; }
   .workspace-list { max-height: 12rem; overflow-y: auto; }
   .papers-panel, .auth { padding: 1rem; }
 }
+
+.research-form, .research-panel { display: grid; gap: 1rem; }
+.research-form label { display: grid; gap: .35rem; }
+.research-form textarea, select { font: inherit; color: inherit; background: var(--surface, #fff); padding: .45rem; border: 1px solid #a9b4c9; border-radius: .35rem; }
+.research-form fieldset { margin: 0; max-height: 14rem; overflow: auto; }
+.research-form .check { display: flex; align-items: baseline; gap: .5rem; }
+.research-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.research-answer { overflow-x: auto; overflow-wrap: anywhere; }
+.research-answer blockquote { border-left: 3px solid #a9b4c9; margin: .5rem 0; padding-left: .7rem; }
+.research-answer th, .research-answer td { vertical-align: top; text-align: left; padding: .5rem; border-bottom: 1px solid #a9b4c9; }
+.inline-form { flex-wrap: wrap; }

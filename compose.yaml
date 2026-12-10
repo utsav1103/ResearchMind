@@ -1,0 +1,87 @@
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  environment:
+    RESEARCHMIND_DATABASE_URL: ${RESEARCHMIND_DATABASE_URL:-postgresql+psycopg://researchmind:local-development-password@postgres:5432/researchmind}
+    RESEARCHMIND_ORIGIN: ${RESEARCHMIND_ORIGIN:-http://localhost:5173}
+    RESEARCHMIND_ENV: ${RESEARCHMIND_ENV:-local}
+    RESEARCHMIND_PDF_ROOT: /app/volumes/pdfs
+    RESEARCHMIND_OLLAMA_URL: ${RESEARCHMIND_OLLAMA_URL:-http://host.docker.internal:11434}
+    RESEARCHMIND_QDRANT_URL: ${RESEARCHMIND_QDRANT_URL:-}
+    RESEARCHMIND_QDRANT_API_KEY: ${RESEARCHMIND_QDRANT_API_KEY:-}
+    OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+    SEMANTIC_SCHOLAR_API_KEY: ${SEMANTIC_SCHOLAR_API_KEY:-}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  volumes:
+    - pdfs:/app/volumes/pdfs
+  extra_hosts:
+    - host.docker.internal:host-gateway
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: researchmind
+      POSTGRES_PASSWORD: local-development-password
+      POSTGRES_DB: researchmind
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U researchmind -d researchmind"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.4
+    profiles: ["vectors"]
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  migrate:
+    <<: *backend
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+
+  ingestion:
+    <<: *backend
+    command: ["python", "-m", "app.workers.ingestion"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  research:
+    <<: *backend
+    command: ["python", "-m", "app.workers.research"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  pdfs:
+  qdrant-data:
