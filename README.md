@@ -49,7 +49,7 @@ npm ci
 npm run dev
 ```
 
-Open [the frontend](http://localhost:5173), register and sign in, create a workspace, and search arXiv. The [API status endpoint](http://127.0.0.1:8000/api/v1/status) reports the `research` phase. The [readiness endpoint](http://127.0.0.1:8000/health/ready) returns HTTP 503 if the database is unavailable or uninitialized.
+Open [the frontend](http://localhost:5173), register and sign in, create a workspace, and search arXiv. The [health endpoint](http://127.0.0.1:8000/health) reports API and database health, migration status, version, and project phase. It returns HTTP 503 if the database is unavailable or the schema is missing or outdated.
 
 Select a workspace, search arXiv, then choose **Save to library** on a result. The library preserves the paper metadata across sessions. The library also accepts PDF uploads and arXiv PDF imports.
 

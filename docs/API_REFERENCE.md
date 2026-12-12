@@ -1,5 +1,5 @@
 # API contract
-GET `/health/live` reports process liveness. GET `/health/ready` checks that the database is reachable and has an Alembic revision. GET `/api/v1/status` reports the current implementation phase.
+GET `/health` reports the service name, version, project phase, and checks for the API, database, and migrations. HTTP 200 means the database is reachable and its revision matches the bundled Alembic head. HTTP 503 means the service is not ready. See `checks.database` and `checks.migrations` for the cause.
 
 ## Workspace library
 

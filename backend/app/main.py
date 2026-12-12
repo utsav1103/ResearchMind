@@ -1,7 +1,9 @@
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -23,6 +25,7 @@ settings = load_settings()
 logger = configure_logging(settings.log_level)
 
 app = FastAPI(title="ResearchMind-AI", version="0.1.0")
+schema_head = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic")).get_current_head()
 
 
 @app.middleware("http")
@@ -47,29 +50,40 @@ async def request_context(
     return response
 
 
-@app.get("/health/live")
-def live() -> dict[str, str]:
-    return {"status": "alive"}
-
-
-@app.get("/health/ready")
-def ready() -> JSONResponse:
+@app.get("/health", responses={503: {"description": "Database or schema not ready"}})
+def health() -> JSONResponse:
+    database = "unavailable"
+    migrations = "not_checked"
     try:
         with engine().connect() as connection:
-            migrated = connection.scalar(text("SELECT version_num FROM alembic_version")) is not None
-    except (KeyError, ValueError, ImportError, SQLAlchemyError):
-        migrated = False
-    if not migrated:
-        return JSONResponse(
-            status_code=503,
-            content={"status": "not_ready", "reason": "database_unavailable_or_uninitialized"},
-        )
-    return JSONResponse(content={"status": "ready"})
+            database = "connected"
+            revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
+            if not revision:
+                migrations = "uninitialized"
+            elif revision != schema_head:
+                migrations = "out_of_date"
+            else:
+                migrations = "current"
+    except (KeyError, ValueError, ImportError):
+        database = "misconfigured"
+    except SQLAlchemyError as exc:
+        # PostgreSQL undefined_table means the connection succeeded on an empty database.
+        if getattr(getattr(exc, "orig", None), "sqlstate", None) == "42P01":
+            migrations = "uninitialized"
+        else:
+            database = "unavailable"
 
-
-@app.get("/api/v1/status")
-def status() -> dict[str, str]:
-    return {"version": "0.1.0", "phase": "research", "status": "incomplete"}
+    ready = database == "connected" and migrations == "current"
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={
+            "status": "ready" if ready else "not_ready",
+            "service": app.title,
+            "version": app.version,
+            "phase": "research",
+            "checks": {"api": "alive", "database": database, "migrations": migrations},
+        },
+    )
 
 
 app.include_router(identity_router)

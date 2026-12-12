@@ -28,7 +28,8 @@ def test_password():
     assert not verify_password('incorrect', encoded)
     assert not verify_password('incorrect', 'invalid')
     with pytest.raises(ValueError):
-        hash_password('short')
+        hash_password('1234567')
+    assert verify_password('12345678', hash_password('12345678'))
 
 
 def test_tokens():

@@ -75,11 +75,10 @@ a:hover { text-decoration: underline; }
   display: grid;
   gap: 1.2rem;
   width: calc(100% - 2rem);
-  max-width: 26rem;
+  max-width: 28rem;
   margin: clamp(2rem, 10vh, 6rem) auto 2rem;
   padding: clamp(1.35rem, 5vw, 2.3rem);
   border: 1px solid var(--border);
-  border-top: 3px solid #7361dc;
   border-radius: 1.25rem;
   background: var(--surface);
   box-shadow: 0 22px 60px #2724521a;
@@ -87,7 +86,50 @@ a:hover { text-decoration: underline; }
 .auth-mark { width: 2.75rem; height: 2.75rem; }
 .auth form { gap: 1rem; }
 .auth form .primary { width: 100%; margin-top: .2rem; }
-.auth > .text-button { justify-self: center; }
+.auth-heading { display: grid; justify-items: center; text-align: center; gap: .5rem; }
+.auth-heading h1 { margin-top: .5rem; font-size: 1.8rem; }
+.auth-heading p { font-size: .95rem; }
+.auth input, .auth .primary { min-height: 3rem; font-size: 1rem; }
+.auth input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--tint); }
+.auth .primary:disabled { opacity: .85; cursor: progress; }
+.password-field { display: grid; gap: .35rem; }
+.password-field p { font-size: .825rem; }
+.password-control { position: relative; }
+.password-control input { padding-right: 3rem; }
+.password-control button {
+  position: absolute;
+  right: .25rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+  border: none;
+  color: var(--muted);
+  background: transparent;
+}
+.password-control .icon { width: 1.25rem; height: 1.25rem; }
+.auth-switch, .auth-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .25rem;
+  font-size: .875rem;
+}
+.auth-switch { border-top: 1px solid var(--border); padding-top: 1rem; }
+.auth-switch button { padding: .25rem; min-height: 2rem; font-size: inherit; }
+.spinner {
+  display: inline-block;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: auth-spin .75s linear infinite;
+}
+@keyframes auth-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
 .account, .navbar { display: flex; align-items: center; gap: .3rem; }
 .navbar { padding: .2rem; border: 1px solid #edeef5; border-radius: .8rem; background: #f6f7fb; }

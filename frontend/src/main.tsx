@@ -156,6 +156,8 @@ function App() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [register, setRegister] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [restoring, setRestoring] = useState(true);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceCursor, setWorkspaceCursor] = useState<string | null>(null);
   const [library, setLibrary] = useState<{ workspace: Workspace; papers: Paper[]; cursor: string | null } | null>(null);
@@ -229,7 +231,10 @@ function App() {
         if (failure instanceof ApiError && failure.status === 401) clearSession();
         else reportError(failure);
       } finally {
-        if (!controller.signal.aborted) setBusy(false);
+        if (!controller.signal.aborted) {
+          setRestoring(false);
+          setBusy(false);
+        }
       }
     }
     void restore();
@@ -250,6 +255,7 @@ function App() {
 
   function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setVisible(false);
     const form = new FormData(event.currentTarget);
     const credentials = { email: String(form.get('email')), password: String(form.get('password')) };
     void run(async () => {
@@ -328,18 +334,47 @@ function App() {
 
       {!user ? (
         <main className="auth">
-          <span className="auth-mark"><Icon name="brand" /></span>
-          <h1>{register ? 'Create an account' : 'Sign in'}</h1>
+          {restoring ? <p className="auth-status" role="status"><span className="spinner" />Checking your session…</p> : <>
+          <div className="auth-heading">
+            <span className="auth-mark"><Icon name="brand" /></span>
+            <h1>{register ? 'Create your account' : 'Welcome back'}</h1>
+            <p>{register ? 'Save papers and organize your research.' : 'Sign in to your research workspace.'}</p>
+          </div>
           {error && <p className="error" role="alert">{error}</p>}
-          {busy && <p role="status">Working…</p>}
-          <form onSubmit={authenticate}>
-            <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
-            <label>Password<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={12} maxLength={256} required /></label>
-            <button className="primary" disabled={busy}>{register ? 'Create account' : 'Sign in'}</button>
+          <form onSubmit={authenticate} onInput={() => setError('')}>
+            <label>Email address
+              <input name="email" type="email" placeholder="you@example.com" autoComplete="username" maxLength={254} readOnly={busy} required />
+            </label>
+            <div className="password-field">
+              <label htmlFor="password">Password</label>
+              <div className="password-control">
+                <input id="password" name="password" type={visible ? 'text' : 'password'}
+                  placeholder={register ? 'Create a password' : 'Enter your password'}
+                  autoComplete={register ? 'new-password' : 'current-password'}
+                  aria-describedby={register ? 'password-help' : undefined}
+                  minLength={8} maxLength={256} readOnly={busy} required />
+                <button type="button" disabled={busy} aria-label={visible ? 'Hide password' : 'Show password'}
+                  onClick={() => setVisible(value => !value)}>
+                  <Icon name={visible ? 'eyeOff' : 'eye'} />
+                </button>
+              </div>
+              {register && <p id="password-help">Use at least 8 characters.</p>}
+            </div>
+            <button className="primary" disabled={busy}>
+              {busy && <span className="spinner" />}
+              <span role="status">{busy ? (register ? 'Creating account…' : 'Signing in…') :
+                (register ? 'Create account' : 'Sign in')}</span>
+            </button>
           </form>
-          <button className="text-button" disabled={busy} onClick={() => { setError(''); setRegister(!register); }}>
-            {register ? 'Use an existing account' : 'Create an account'}
-          </button>
+          <p className="auth-switch">
+            {register ? 'Already have an account?' : 'New to ResearchMind AI?'}
+            <button className="text-button" disabled={busy} onClick={() => {
+              setError('');
+              setVisible(false);
+              setRegister(!register);
+            }}>{register ? 'Sign in' : 'Create an account'}</button>
+          </p>
+          </>}
         </main>
       ) : (
         <div className="workspace-layout">

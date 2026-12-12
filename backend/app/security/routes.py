@@ -34,7 +34,7 @@ _DUMMY_HASH = hash_password('dummy-not-a-user-password')
 class Credentials(BaseModel):
     model_config = ConfigDict(extra='forbid')
     email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=8, max_length=256)
 
 
 class WorkspaceInput(BaseModel):
@@ -236,7 +236,7 @@ def update_profile(body: ProfileInput, actor: Mutation, db: DB) -> dict[str, str
 
 class Reauthenticate(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=8, max_length=256)
 
 
 def confirm_password(body: Reauthenticate, actor: Mutation, db: DB, request: Request) -> None:

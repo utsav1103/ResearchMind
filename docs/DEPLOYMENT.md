@@ -8,7 +8,7 @@ Use the dedicated database for application data. Use a local or private persiste
 
 ## Render backend and Vercel frontend
 
-In Render, set **Root Directory** to `backend`, **Dockerfile Path** to `Dockerfile`, and **Docker Build Context Directory** to `.`. These Docker paths are relative to the service root. Set the health check path to `/health/ready`. Provide the database URL and Gemini key in Render environment settings, set `RESEARCHMIND_ORIGIN` to your exact Vercel HTTPS origin, and set `RESEARCHMIND_ENV=production`. Apply Alembic migrations to the target database before serving requests.
+In Render, set **Root Directory** to `backend`, **Dockerfile Path** to `Dockerfile`, and **Docker Build Context Directory** to `.`. These Docker paths are relative to the service root. Set the health check path to `/health`. Provide the database URL and Gemini key in Render environment settings, set `RESEARCHMIND_ORIGIN` to your exact Vercel HTTPS origin, and set `RESEARCHMIND_ENV=production`. Apply Alembic migrations to the target database before serving requests.
 
 In Vercel, select **Vite** with root directory `frontend`. Set the destination in `frontend/vercel.json` to your Render service URL. The Render API deployment does not start the ingestion or research workers. For those workflows, run the backend and workers with shared persistent PDF storage.
 
