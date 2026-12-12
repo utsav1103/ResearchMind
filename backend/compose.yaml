@@ -1,7 +1,7 @@
 x-backend: &backend
   build:
     context: .
-    dockerfile: backend/Dockerfile
+    dockerfile: Dockerfile
   environment:
     RESEARCHMIND_DATABASE_URL: ${RESEARCHMIND_DATABASE_URL:-postgresql+psycopg://researchmind:local-development-password@postgres:5432/researchmind}
     RESEARCHMIND_ORIGIN: ${RESEARCHMIND_ORIGIN:-http://localhost:5173}
@@ -48,6 +48,8 @@ services:
 
   api:
     <<: *backend
+    ports:
+      - "127.0.0.1:8000:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -71,15 +73,6 @@ services:
       api:
         condition: service_healthy
 
-  frontend:
-    build:
-      context: .
-      dockerfile: frontend/Dockerfile
-    ports:
-      - "127.0.0.1:5173:80"
-    depends_on:
-      api:
-        condition: service_healthy
 
 volumes:
   postgres-data:

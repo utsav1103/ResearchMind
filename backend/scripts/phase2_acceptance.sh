@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run only with a fresh, disposable database. Never use real/private data.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../backend"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 : "${RESEARCHMIND_TEST_POSTGRES_URL:?Set a fresh disposable researchmind_test PostgreSQL URL}"
 export RESEARCHMIND_DATABASE_URL="$RESEARCHMIND_TEST_POSTGRES_URL"
 export RESEARCHMIND_ENV=test

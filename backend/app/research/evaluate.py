@@ -9,7 +9,7 @@ from app.research.evidence import Claim, Evidence, ModelAnswer, rank_lexically, 
 
 
 def main() -> None:
-    fixture = Path(__file__).resolve().parents[3] / 'data' / 'fixtures' / 'evaluation-v1.json'
+    fixture = Path(__file__).resolve().parents[2] / 'data' / 'fixtures' / 'evaluation-v1.json'
     dataset = json.loads(fixture.read_text(encoding='utf-8'))
     candidates = [Evidence(id=UUID(int=item['id']), document_id=UUID(int=item['id']), title=item['title'],
                            page=1, text=item['text']) for item in dataset['passages']]

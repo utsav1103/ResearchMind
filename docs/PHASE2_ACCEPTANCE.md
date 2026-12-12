@@ -39,7 +39,7 @@ Adjust role/database names if you chose different ones. Do not print or share th
 ## 3. Run the acceptance script
 
 ```bash
-bash scripts/phase2_acceptance.sh
+bash backend/scripts/phase2_acceptance.sh
 ```
 
 The script checks the Python version and requires an empty dedicated database. It upgrades, downgrades to base, upgrades again, runs `alembic check`, then all tests including live PostgreSQL tests, fails on skipped tests, and runs Ruff, mypy and dependency checks. It intentionally stops on failure. The roundtrip is destructive and only for the empty disposable database. If the database is already migrated, do not rerun the roundtrip script against it: use another fresh disposable database or run the following non-destructive checks:

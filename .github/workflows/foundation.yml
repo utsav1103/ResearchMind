@@ -26,6 +26,7 @@ jobs:
       - run: uv sync --locked
         working-directory: backend
       - run: bash scripts/phase2_acceptance.sh
+        working-directory: backend
         env:
           RESEARCHMIND_TEST_POSTGRES_URL: postgresql+psycopg://researchmind:ci-disposable-password@localhost:5432/researchmind_test
   frontend:
